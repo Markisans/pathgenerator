@@ -1,0 +1,47 @@
+package name.modid;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+
+public final class HudOverlay {
+    private HudOverlay() {}
+
+    public static void render(GuiGraphics graphics, PathState state) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.options.hideGui) return;
+
+        long sinceToggle = System.currentTimeMillis() - state.getLastToggleTimeMs();
+        boolean recentlyToggledOff = !state.isEnabled() && sinceToggle < 3500L;
+        if (!state.isEnabled() && !recentlyToggledOff) return;
+
+        Font font = mc.font;
+        int screenW = graphics.guiWidth();
+        int screenH = graphics.guiHeight();
+
+        String text;
+        int borderColor;
+        if (state.isEnabled()) {
+            int pts = state.getPoints().size();
+            int remaining = state.countRemainingBlocks(mc.level);
+            text = String.format("PathGen: ON  |  %s  |  W:%d  |  Poin:%d  |  Sisa:%d blok",
+                    state.getMode().getDisplayName(), state.getWidth(), pts, remaining);
+            borderColor = state.getColor().argb;
+        } else {
+            text = "PathGen: OFF  (Tekan G untuk mengaktifkan)";
+            borderColor = 0xFFFF5555;
+        }
+
+        int textW = font.width(text);
+        int padX = 6;
+        int boxW = textW + padX * 2;
+        int boxH = 14;
+        int x = (screenW - boxW) / 2;
+        int y = screenH - 56; // Positioned cleanly right above the hotbar
+
+        graphics.fill(x, y, x + boxW, y + boxH, 0xAA0E1626);
+        graphics.fill(x, y, x + boxW, y + 1, borderColor);
+        graphics.fill(x, y + boxH - 1, x + boxW, y + boxH, borderColor);
+        graphics.drawString(font, text, x + padX, y + 3, 0xFFFFFFFF, true);
+    }
+}

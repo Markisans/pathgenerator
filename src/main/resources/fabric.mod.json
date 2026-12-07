@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "pathgenerator",
+  "version": "${version}",
+  "name": "PathGenerator",
+  "description": "Client-side holographic guide for Natural Paths, Curves, Circles, and Squares using a Gold Nugget.",
+  "authors": [
+    "PathGenerator"
+  ],
+  "license": "CC0-1.0",
+  "icon": "assets/pathgenerator/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "name.modid.PathGeneratorClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.1.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,170 @@
+package name.modid;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+public class PathGeneratorScreen extends Screen {
+    private final PathState state;
+    private String statusFeedback = "";
+
+    public PathGeneratorScreen(PathState state) {
+        super(Component.literal("PathGenerator - Hologram Builder"));
+        this.state = state;
+    }
+
+    @Override
+    protected void init() {
+        super.init();
+        rebuildWidgets();
+    }
+
+    private void rebuildWidgets() {
+        clearWidgets();
+        Minecraft mc = Minecraft.getInstance();
+        int cx = this.width / 2;
+        int top = Math.max(36, this.height / 2 - 96);
+        int row = 24;
+
+        // Row 0: Toggle ON/OFF & Shape Mode
+        addRenderableWidget(Button.builder(
+                Component.literal("Status Mod: " + (state.isEnabled() ? "§aON" : "§cOFF")),
+                b -> {
+                    state.toggleEnabled();
+                    rebuildWidgets();
+                }).bounds(cx - 155, top, 150, 20).build());
+
+        addRenderableWidget(Button.builder(
+                Component.literal("Bentuk: §b" + state.getMode().getDisplayName()),
+                b -> {
+                    state.setMode(state.getMode().next(), mc.level);
+                    rebuildWidgets();
+                }).bounds(cx + 5, top, 150, 20).build());
+
+        // Row 1: Width control & Curve Bend control
+        addRenderableWidget(Button.builder(Component.literal("-"), b -> {
+            state.setWidth(state.getWidth() - 1, mc.level);
+            rebuildWidgets();
+        }).bounds(cx - 155, top + row, 24, 20).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Lebar: " + state.getWidth()), b -> {})
+                .bounds(cx - 129, top + row, 98, 20).build()).active = false;
+
+        addRenderableWidget(Button.builder(Component.literal("+"), b -> {
+            state.setWidth(state.getWidth() + 1, mc.level);
+            rebuildWidgets();
+        }).bounds(cx - 29, top + row, 24, 20).build());
+
+        addRenderableWidget(Button.builder(Component.literal("-"), b -> {
+            state.setCurveOffset(state.getCurveOffset() - 1, mc.level);
+            rebuildWidgets();
+        }).bounds(cx + 5, top + row, 24, 20).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Lengkung: " + state.getCurveOffset()), b -> {})
+                .bounds(cx + 31, top + row, 98, 20).build()).active = false;
+
+        addRenderableWidget(Button.builder(Component.literal("+"), b -> {
+            state.setCurveOffset(state.getCurveOffset() + 1, mc.level);
+            rebuildWidgets();
+        }).bounds(cx + 131, top + row, 24, 20).build());
+
+        // Row 2: Natural Roughness & Re-roll Seed
+        addRenderableWidget(Button.builder(Component.literal("-"), b -> {
+            state.setNaturalRoughness(state.getNaturalRoughness() - 10, mc.level);
+            rebuildWidgets();
+        }).bounds(cx - 155, top + row * 2, 24, 20).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Natural: " + state.getNaturalRoughness() + "%"), b -> {})
+                .bounds(cx - 129, top + row * 2, 98, 20).build()).active = false;
+
+        addRenderableWidget(Button.builder(Component.literal("+"), b -> {
+            state.setNaturalRoughness(state.getNaturalRoughness() + 10, mc.level);
+            rebuildWidgets();
+        }).bounds(cx - 29, top + row * 2, 24, 20).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Acak Pola Natural (Seed)"), b -> {
+            state.rerollSeed(mc.level);
+            statusFeedback = "Pola natural diacak ulang.";
+            rebuildWidgets();
+        }).bounds(cx + 5, top + row * 2, 150, 20).build());
+
+        // Row 3: Follow Terrain & Fill Mode
+        addRenderableWidget(Button.builder(
+                Component.literal("Ikuti Tanah: " + (state.isFollowTerrain() ? "§aON" : "§7OFF")),
+                b -> {
+                    state.toggleFollowTerrain(mc.level);
+                    rebuildWidgets();
+                }).bounds(cx - 155, top + row * 3, 150, 20).build());
+
+        addRenderableWidget(Button.builder(
+                Component.literal("Isian: " + (state.isFilled() ? "§ePenuh" : "§bKosong")),
+                b -> {
+                    state.toggleFilled(mc.level);
+                    rebuildWidgets();
+                }).bounds(cx + 5, top + row * 3, 150, 20).build());
+
+        // Row 4: Auto-Hide Built & Color
+        addRenderableWidget(Button.builder(
+                Component.literal("Auto-Hide Blok: " + (state.isHidePlacedBlocks() ? "§aON" : "§7OFF")),
+                b -> {
+                    state.toggleHidePlacedBlocks();
+                    rebuildWidgets();
+                }).bounds(cx - 155, top + row * 4, 150, 20).build());
+
+        addRenderableWidget(Button.builder(
+                Component.literal("Warna: " + state.getColor().displayName),
+                b -> {
+                    state.nextColor();
+                    rebuildWidgets();
+                }).bounds(cx + 5, top + row * 4, 150, 20).build());
+
+        // Row 5: Point & Preset Actions
+        addRenderableWidget(Button.builder(Component.literal("Undo Poin"), b -> {
+            state.undoLastPoint(mc.level);
+            statusFeedback = "Poin terakhir dihapus.";
+            rebuildWidgets();
+        }).bounds(cx - 155, top + row * 5 + 4, 72, 20).build());
+
+        addRenderableWidget(Button.builder(Component.literal("§cHapus Semua"), b -> {
+            state.clearPoints();
+            statusFeedback = "Semua poin & hologram dibersihkan.";
+            rebuildWidgets();
+        }).bounds(cx - 78, top + row * 5 + 4, 73, 20).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Simpan Preset"), b -> {
+            statusFeedback = state.savePreset() ? "§aPreset disimpan!" : "§cGagal menyimpan preset.";
+        }).bounds(cx + 5, top + row * 5 + 4, 72, 20).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Muat Preset"), b -> {
+            statusFeedback = state.loadPreset(mc.level) ? "§aPreset dimuat!" : "§cPreset belum ada.";
+            rebuildWidgets();
+        }).bounds(cx + 82, top + row * 5 + 4, 73, 20).build());
+
+        // Row 6: Done
+        addRenderableWidget(Button.builder(Component.literal("Tutup"), b -> onClose())
+                .bounds(cx - 60, top + row * 6 + 10, 120, 20).build());
+    }
+
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+        super.render(graphics, mouseX, mouseY, delta);
+        int cx = this.width / 2;
+        int top = Math.max(36, this.height / 2 - 96);
+
+        graphics.drawCenteredString(this.font, this.title, cx, top - 22, 0xFF33E0FF);
+        String info = String.format("Poin: %d  |  Total Blok: %d  |  Tool: Sneak + Gold Nugget (Kiri: P1, Kanan: +Poin)",
+                state.getPoints().size(), state.getCachedBlocks().size());
+        graphics.drawCenteredString(this.font, info, cx, top - 11, 0xFFCCCCCC);
+
+        if (!statusFeedback.isEmpty()) {
+            graphics.drawCenteredString(this.font, statusFeedback, cx, top + 24 * 6 + 34, 0xFFFFFFFF);
+        }
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+}

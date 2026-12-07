@@ -1,0 +1,6 @@
+{
+  "category.pathgenerator.keys": "PathGenerator",
+  "key.pathgenerator.toggle": "Hidup/Matikan PathGenerator (ON/OFF)",
+  "key.pathgenerator.gui": "Buka GUI PathGenerator",
+  "key.pathgenerator.undo": "Hapus Poin Terakhir (Undo)"
+}
