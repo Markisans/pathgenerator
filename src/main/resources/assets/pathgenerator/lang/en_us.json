@@ -1,5 +1,5 @@
 {
-  "category.pathgenerator.keys": "PathGenerator",
+  "key.category.pathgenerator.main": "PathGenerator",
   "key.pathgenerator.toggle": "Toggle PathGenerator (ON/OFF)",
   "key.pathgenerator.gui": "Open PathGenerator GUI",
   "key.pathgenerator.undo": "Undo Last Point"

@@ -172,13 +172,11 @@ public final class ShapeCalculator {
                 double z = a.z + (b.z - a.z) * t;
 
                 if (organicSway) {
-                    // Gentle horizontal S-curve + configurable bend for Natural Path
                     double bend = 4.0 * curveOffset * t * (1.0 - t);
                     double sway = Math.sin(t * Math.PI * 2.0) * (Math.min(4.0, dist * 0.08)) * (valueNoise(t * 2.5, seed) - 0.5) * 2.0;
                     x += perpX * (bend + sway);
                     z += perpZ * (bend + sway);
                 } else {
-                    // Vertical arch or curve bend
                     y += 4.0 * curveOffset * t * (1.0 - t);
                 }
                 samples.add(new Vec3(x, y, z));
@@ -186,7 +184,6 @@ public final class ShapeCalculator {
             return samples;
         }
 
-        // Multi-point Catmull-Rom spline (3+ control points)
         List<Vec3> ctrl = new ArrayList<>();
         ctrl.add(Vec3.atCenterOf(pts.get(0)));
         for (BlockPos p : pts) ctrl.add(Vec3.atCenterOf(p));
@@ -220,7 +217,6 @@ public final class ShapeCalculator {
     private static int snapToSurfaceY(Level level, int x, int baseY, int z) {
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(x, baseY, z);
         if (!level.isLoaded(cursor)) return baseY;
-        // Search up/down up to 8 blocks to find surface block
         for (int dy = 6; dy >= -6; dy--) {
             cursor.set(x, baseY + dy, z);
             if (!level.getBlockState(cursor).isAir() && level.getBlockState(cursor.above()).isAir()) {

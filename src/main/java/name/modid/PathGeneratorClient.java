@@ -3,21 +3,21 @@ package name.modid;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.Items;
-import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -26,6 +26,8 @@ public class PathGeneratorClient implements ClientModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
     private static final PathState STATE = new PathState();
+    private static final KeyMapping.Category KEY_CATEGORY =
+            KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 
     private static KeyMapping toggleKey;
     private static KeyMapping guiKey;
@@ -37,29 +39,29 @@ public class PathGeneratorClient implements ClientModInitializer {
         registerGoldNuggetEvents();
         registerCommands();
         registerRenderers();
-        LOGGER.info("PathGenerator client-side mod initialized.");
+        LOGGER.info("PathGenerator client-side mod initialized for 26.1.2.");
     }
 
     private void registerKeybinds() {
-        toggleKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        toggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.pathgenerator.toggle",
                 InputConstants.Type.KEYSYM,
-                GLFW.GLFW_KEY_G,
-                "category.pathgenerator.keys"
+                InputConstants.KEY_G,
+                KEY_CATEGORY
         ));
 
-        guiKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        guiKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.pathgenerator.gui",
                 InputConstants.Type.KEYSYM,
-                GLFW.GLFW_KEY_H,
-                "category.pathgenerator.keys"
+                InputConstants.KEY_H,
+                KEY_CATEGORY
         ));
 
-        undoKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        undoKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.pathgenerator.undo",
                 InputConstants.Type.KEYSYM,
-                GLFW.GLFW_KEY_Z,
-                "category.pathgenerator.keys"
+                InputConstants.KEY_Z,
+                KEY_CATEGORY
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -67,12 +69,11 @@ public class PathGeneratorClient implements ClientModInitializer {
 
             while (toggleKey.consumeClick()) {
                 STATE.toggleEnabled();
-                client.player.displayClientMessage(
-                        Component.literal(STATE.isEnabled()
+                client.player.sendOverlayMessage(Component.literal(
+                        STATE.isEnabled()
                                 ? "§b[PathGen] §aMOD AKTIF §7(Tekan H untuk GUI)"
-                                : "§b[PathGen] §cMOD NONAKTIF"),
-                        true
-                );
+                                : "§b[PathGen] §cMOD NONAKTIF"
+                ));
             }
 
             while (guiKey.consumeClick()) {
@@ -81,26 +82,24 @@ public class PathGeneratorClient implements ClientModInitializer {
 
             while (undoKey.consumeClick()) {
                 if (STATE.isEnabled() && STATE.undoLastPoint(client.level)) {
-                    client.player.displayClientMessage(
-                            Component.literal("§b[PathGen] §ePoin terakhir dihapus. Sisa poin: " + STATE.getPoints().size()),
-                            true
-                    );
+                    client.player.sendOverlayMessage(Component.literal(
+                            "§b[PathGen] §ePoin terakhir dihapus. Sisa poin: " + STATE.getPoints().size()
+                    ));
                 }
             }
         });
     }
 
     private void registerGoldNuggetEvents() {
-        // Sneak + Left Click with Gold Nugget -> Set Point 1 (start new path)
+        // Sneak + Left Click with Gold Nugget -> Set Point 1
         AttackBlockCallback.EVENT.register((player, level, hand, pos, direction) -> {
             if (!level.isClientSide() || !STATE.isEnabled()) return InteractionResult.PASS;
             if (hand == InteractionHand.MAIN_HAND && player.isShiftKeyDown()
                     && player.getMainHandItem().is(Items.GOLD_NUGGET)) {
                 STATE.setFirstPoint(pos, level);
-                player.displayClientMessage(
-                        Component.literal("§b[PathGen] §6Poin 1 diset: §f" + pos.toShortString()),
-                        true
-                );
+                player.sendOverlayMessage(Component.literal(
+                        "§b[PathGen] §6Poin 1 diset: §f" + pos.toShortString()
+                ));
                 return InteractionResult.FAIL;
             }
             return InteractionResult.PASS;
@@ -113,12 +112,11 @@ public class PathGeneratorClient implements ClientModInitializer {
                     && player.getMainHandItem().is(Items.GOLD_NUGGET)) {
                 STATE.addPoint(hitResult.getBlockPos(), level);
                 int count = STATE.getPoints().size();
-                player.displayClientMessage(
-                        Component.literal("§b[PathGen] §aPoin " + count + " ditambah: §f"
+                player.sendOverlayMessage(Component.literal(
+                        "§b[PathGen] §aPoin " + count + " ditambah: §f"
                                 + hitResult.getBlockPos().toShortString()
-                                + " §7(" + STATE.getCachedBlocks().size() + " blok)"),
-                        true
-                );
+                                + " §7(" + STATE.getCachedBlocks().size() + " blok)"
+                ));
                 return InteractionResult.FAIL;
             }
             return InteractionResult.PASS;
@@ -127,19 +125,19 @@ public class PathGeneratorClient implements ClientModInitializer {
 
     private void registerCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
-            dispatcher.register(ClientCommandManager.literal("pathgen")
-                    .then(ClientCommandManager.literal("gui").executes(ctx -> {
+            dispatcher.register(ClientCommands.literal("pathgen")
+                    .then(ClientCommands.literal("gui").executes(ctx -> {
                         Minecraft mc = Minecraft.getInstance();
                         mc.execute(() -> mc.setScreen(new PathGeneratorScreen(STATE)));
                         return 1;
                     }))
-                    .then(ClientCommandManager.literal("toggle").executes(ctx -> {
+                    .then(ClientCommands.literal("toggle").executes(ctx -> {
                         STATE.toggleEnabled();
                         ctx.getSource().sendFeedback(Component.literal(
                                 "§b[PathGen] §fStatus: " + (STATE.isEnabled() ? "§aON" : "§cOFF")));
                         return 1;
                     }))
-                    .then(ClientCommandManager.literal("pos").executes(ctx -> {
+                    .then(ClientCommands.literal("pos").executes(ctx -> {
                         Minecraft mc = Minecraft.getInstance();
                         if (mc.player != null) {
                             if (STATE.getPoints().isEmpty()) {
@@ -152,31 +150,31 @@ public class PathGeneratorClient implements ClientModInitializer {
                         }
                         return 1;
                     }))
-                    .then(ClientCommandManager.literal("undo").executes(ctx -> {
+                    .then(ClientCommands.literal("undo").executes(ctx -> {
                         Minecraft mc = Minecraft.getInstance();
                         STATE.undoLastPoint(mc.level);
                         ctx.getSource().sendFeedback(Component.literal("§b[PathGen] §fPoin terakhir dihapus."));
                         return 1;
                     }))
-                    .then(ClientCommandManager.literal("clear").executes(ctx -> {
+                    .then(ClientCommands.literal("clear").executes(ctx -> {
                         STATE.clearPoints();
                         ctx.getSource().sendFeedback(Component.literal("§b[PathGen] §fHologram dibersihkan."));
                         return 1;
                     }))
-                    .then(ClientCommandManager.literal("mode")
-                            .then(ClientCommandManager.argument("type", StringArgumentType.word()).executes(ctx -> {
+                    .then(ClientCommands.literal("mode")
+                            .then(ClientCommands.argument("type", StringArgumentType.word()).executes(ctx -> {
                                 Minecraft mc = Minecraft.getInstance();
                                 ShapeMode m = ShapeMode.fromString(StringArgumentType.getString(ctx, "type"));
                                 STATE.setMode(m, mc.level);
                                 ctx.getSource().sendFeedback(Component.literal("§b[PathGen] §fMode: " + m.getDisplayName()));
                                 return 1;
                             })))
-                    .then(ClientCommandManager.literal("save").executes(ctx -> {
+                    .then(ClientCommands.literal("save").executes(ctx -> {
                         boolean ok = STATE.savePreset();
                         ctx.getSource().sendFeedback(Component.literal(ok ? "§aPreset disimpan." : "§cGagal simpan."));
                         return 1;
                     }))
-                    .then(ClientCommandManager.literal("load").executes(ctx -> {
+                    .then(ClientCommands.literal("load").executes(ctx -> {
                         Minecraft mc = Minecraft.getInstance();
                         boolean ok = STATE.loadPreset(mc.level);
                         ctx.getSource().sendFeedback(Component.literal(ok ? "§aPreset dimuat." : "§cPreset belum ada."));
@@ -187,7 +185,10 @@ public class PathGeneratorClient implements ClientModInitializer {
     }
 
     private void registerRenderers() {
-        WorldRenderEvents.AFTER_TRANSLUCENT.register(context -> HologramRenderer.render(context, STATE));
-        HudRenderCallback.EVENT.register((graphics, tickCounter) -> HudOverlay.render(graphics, STATE));
+        LevelRenderEvents.END_MAIN.register(context -> HologramRenderer.render(context, STATE));
+        HudElementRegistry.addLast(
+                Identifier.fromNamespaceAndPath(MOD_ID, "hud"),
+                (graphics, deltaTracker) -> HudOverlay.render(graphics, STATE)
+        );
     }
 }

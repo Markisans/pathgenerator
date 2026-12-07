@@ -2,12 +2,13 @@ package name.modid;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
 
 public final class HudOverlay {
     private HudOverlay() {}
 
-    public static void render(GuiGraphics graphics, PathState state) {
+    public static void render(GuiGraphicsExtractor graphics, PathState state) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui) return;
 
@@ -37,11 +38,11 @@ public final class HudOverlay {
         int boxW = textW + padX * 2;
         int boxH = 14;
         int x = (screenW - boxW) / 2;
-        int y = screenH - 56; // Positioned cleanly right above the hotbar
+        int y = screenH - 56;
 
         graphics.fill(x, y, x + boxW, y + boxH, 0xAA0E1626);
         graphics.fill(x, y, x + boxW, y + 1, borderColor);
         graphics.fill(x, y + boxH - 1, x + boxW, y + boxH, borderColor);
-        graphics.drawString(font, text, x + padX, y + 3, 0xFFFFFFFF, true);
+        graphics.text(font, Component.literal(text), x + padX, y + 3, 0xFFFFFFFF, true);
     }
 }

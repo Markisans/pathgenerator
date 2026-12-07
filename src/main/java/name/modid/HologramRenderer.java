@@ -2,10 +2,10 @@ package name.modid;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -18,24 +18,23 @@ public final class HologramRenderer {
 
     private HologramRenderer() {}
 
-    public static void render(WorldRenderContext context, PathState state) {
+    public static void render(LevelRenderContext context, PathState state) {
         if (!state.isEnabled()) return;
         if (state.getPoints().isEmpty() && state.getCachedBlocks().isEmpty()) return;
 
         Minecraft mc = Minecraft.getInstance();
         Level level = mc.level;
-        PoseStack poseStack = context.matrixStack();
-        MultiBufferSource consumers = context.consumers();
+        PoseStack poseStack = context.poseStack();
+        MultiBufferSource consumers = context.bufferSource();
         if (level == null || poseStack == null || consumers == null) return;
 
-        Vec3 cam = context.camera().getPosition();
+        Vec3 cam = mc.gameRenderer.getMainCamera().position();
         poseStack.pushPose();
         poseStack.translate(-cam.x, -cam.y, -cam.z);
 
-        VertexConsumer lines = consumers.getBuffer(RenderType.lines());
+        VertexConsumer lines = consumers.getBuffer(RenderTypes.lines());
         HologramColor col = state.getColor();
 
-        // Render cached hologram blocks with distance culling & auto-hide built blocks
         for (BlockPos pos : state.getCachedBlocks()) {
             double dx = pos.getX() + 0.5 - cam.x;
             double dy = pos.getY() + 0.5 - cam.y;
@@ -48,7 +47,6 @@ public final class HologramRenderer {
             drawWireBox(poseStack, lines, pos, 0.02f, col.r, col.g, col.b, 0.85f);
         }
 
-        // Render control points (Poin 1 = Gold, Poin 2+ = Bright Green)
         List<BlockPos> pts = state.getPoints();
         for (int i = 0; i < pts.size(); i++) {
             BlockPos p = pts.get(i);
@@ -96,7 +94,7 @@ public final class HologramRenderer {
     private static void line(Matrix4f mat, PoseStack.Pose pose, VertexConsumer consumer,
                              float x1, float y1, float z1, float x2, float y2, float z2,
                              float r, float g, float b, float a) {
-        consumer.addVertex(mat, x1, y1, z1).setColor(r, g, b, a).setNormal(pose, 0.0f, 1.0f, 0.0f);
-        consumer.addVertex(mat, x2, y2, z2).setColor(r, g, b, a).setNormal(pose, 0.0f, 1.0f, 0.0f);
+        consumer.addVertex(mat, x1, y1, z1).setColor(r, g, b, a).setNormal(pose, 0.0f, 1.0f, 0.0f).setLineWidth(2.0f);
+        consumer.addVertex(mat, x2, y2, z2).setColor(r, g, b, a).setNormal(pose, 0.0f, 1.0f, 0.0f).setLineWidth(2.0f);
     }
 }

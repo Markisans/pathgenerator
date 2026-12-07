@@ -1,7 +1,7 @@
 package name.modid;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -148,18 +148,18 @@ public class PathGeneratorScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-        super.render(graphics, mouseX, mouseY, delta);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        super.extractRenderState(graphics, mouseX, mouseY, delta);
         int cx = this.width / 2;
         int top = Math.max(36, this.height / 2 - 96);
 
-        graphics.drawCenteredString(this.font, this.title, cx, top - 22, 0xFF33E0FF);
+        graphics.centeredText(this.font, this.title, cx, top - 22, 0xFF33E0FF);
         String info = String.format("Poin: %d  |  Total Blok: %d  |  Tool: Sneak + Gold Nugget (Kiri: P1, Kanan: +Poin)",
                 state.getPoints().size(), state.getCachedBlocks().size());
-        graphics.drawCenteredString(this.font, info, cx, top - 11, 0xFFCCCCCC);
+        graphics.centeredText(this.font, Component.literal(info), cx, top - 11, 0xFFCCCCCC);
 
         if (!statusFeedback.isEmpty()) {
-            graphics.drawCenteredString(this.font, statusFeedback, cx, top + 24 * 6 + 34, 0xFFFFFFFF);
+            graphics.centeredText(this.font, Component.literal(statusFeedback), cx, top + 24 * 6 + 34, 0xFFFFFFFF);
         }
     }
 
