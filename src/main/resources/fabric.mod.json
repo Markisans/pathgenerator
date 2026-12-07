@@ -3,7 +3,7 @@
   "id": "pathgenerator",
   "version": "${version}",
   "name": "PathGenerator",
-  "description": "Client-side holographic guide for Natural Paths, Curves, Circles, and Squares using a Gold Nugget.",
+  "description": "Client-side Litematica-style 3D ghost block hologram for Natural Paths, Curves, Circles, and Squares.",
   "authors": [
     "PathGenerator"
   ],

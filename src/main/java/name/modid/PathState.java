@@ -25,8 +25,11 @@ public class PathState {
     private int curveOffset = 3;
     private int naturalRoughness = 35;
     private boolean followTerrain = true;
+    // true = place ghost blocks ON TOP OF the ground (surfaceY + 1), just like Litematica
+    // false = wrap the exact ground block itself (surfaceY) for digging/replacing paths
+    private boolean buildAboveGround = true;
     private boolean filled = false;
-    private boolean hidePlacedBlocks = false;
+    private boolean hidePlacedBlocks = true;
     private long seed = 1337L;
     private long lastToggleTimeMs = 0L;
 
@@ -74,6 +77,12 @@ public class PathState {
         recalculate(level);
     }
 
+    public boolean isBuildAboveGround() { return buildAboveGround; }
+    public void toggleBuildAboveGround(Level level) {
+        this.buildAboveGround = !this.buildAboveGround;
+        recalculate(level);
+    }
+
     public boolean isFilled() { return filled; }
     public void toggleFilled(Level level) {
         this.filled = !this.filled;
@@ -82,6 +91,13 @@ public class PathState {
 
     public boolean isHidePlacedBlocks() { return hidePlacedBlocks; }
     public void toggleHidePlacedBlocks() { this.hidePlacedBlocks = !this.hidePlacedBlocks; }
+
+    public boolean shouldHideBlock(Level level, BlockPos pos) {
+        if (!hidePlacedBlocks || !buildAboveGround || level == null) {
+            return false;
+        }
+        return level.getBlockState(pos).blocksMotion();
+    }
 
     public long getSeed() { return seed; }
     public void rerollSeed(Level level) {
@@ -125,15 +141,17 @@ public class PathState {
         cachedBlocks.addAll(ShapeCalculator.compute(this, level));
     }
 
-    public int countRemainingBlocks(Level level) {
-        if (level == null || !hidePlacedBlocks) return cachedBlocks.size();
-        int remaining = 0;
+    public int countVisibleBlocks(Level level) {
+        if (level == null || !hidePlacedBlocks || !buildAboveGround) {
+            return cachedBlocks.size();
+        }
+        int visible = 0;
         for (BlockPos pos : cachedBlocks) {
-            if (level.getBlockState(pos).isAir()) {
-                remaining++;
+            if (!shouldHideBlock(level, pos)) {
+                visible++;
             }
         }
-        return remaining;
+        return visible;
     }
 
     private Path getPresetFile() {
@@ -153,6 +171,7 @@ public class PathState {
             data.curveOffset = curveOffset;
             data.naturalRoughness = naturalRoughness;
             data.followTerrain = followTerrain;
+            data.buildAboveGround = buildAboveGround;
             data.filled = filled;
             data.hidePlacedBlocks = hidePlacedBlocks;
             data.seed = seed;
@@ -179,6 +198,7 @@ public class PathState {
             this.curveOffset = Math.max(-25, Math.min(25, data.curveOffset));
             this.naturalRoughness = Math.max(0, Math.min(100, data.naturalRoughness));
             this.followTerrain = data.followTerrain;
+            this.buildAboveGround = data.buildAboveGround;
             this.filled = data.filled;
             this.hidePlacedBlocks = data.hidePlacedBlocks;
             this.seed = data.seed;
@@ -204,6 +224,7 @@ public class PathState {
         int curveOffset;
         int naturalRoughness;
         boolean followTerrain;
+        boolean buildAboveGround = true;
         boolean filled;
         boolean hidePlacedBlocks;
         long seed;

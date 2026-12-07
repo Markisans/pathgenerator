@@ -24,9 +24,9 @@ public final class HudOverlay {
         int borderColor;
         if (state.isEnabled()) {
             int pts = state.getPoints().size();
-            int remaining = state.countRemainingBlocks(mc.level);
-            text = String.format("PathGen: ON  |  %s  |  W:%d  |  Poin:%d  |  Blok:%d",
-                    state.getMode().getDisplayName(), state.getWidth(), pts, remaining);
+            int visible = state.countVisibleBlocks(mc.level);
+            text = String.format("PathGen: ON  |  %s  |  W:%d  |  Poin:%d  |  Sisa:%d blok",
+                    state.getMode().getDisplayName(), state.getWidth(), pts, visible);
             borderColor = state.getColor().argb;
         } else {
             text = "PathGen: OFF  (Tekan G untuk mengaktifkan)";

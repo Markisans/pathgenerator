@@ -13,11 +13,13 @@ import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,6 +42,14 @@ public class PathGeneratorClient implements ClientModInitializer {
         registerCommands();
         registerRenderers();
         LOGGER.info("PathGenerator client-side mod initialized for 26.1.2.");
+    }
+
+    private static BlockPos resolveTargetBlock(Level level, BlockPos clicked) {
+        if (level == null) return clicked.immutable();
+        if (!level.getBlockState(clicked).blocksMotion() && level.getBlockState(clicked.below()).blocksMotion()) {
+            return clicked.below().immutable();
+        }
+        return clicked.immutable();
     }
 
     private void registerKeybinds() {
@@ -96,9 +106,10 @@ public class PathGeneratorClient implements ClientModInitializer {
             if (!level.isClientSide() || !STATE.isEnabled()) return InteractionResult.PASS;
             if (hand == InteractionHand.MAIN_HAND && player.isShiftKeyDown()
                     && player.getMainHandItem().is(Items.GOLD_NUGGET)) {
-                STATE.setFirstPoint(pos, level);
+                BlockPos target = resolveTargetBlock(level, pos);
+                STATE.setFirstPoint(target, level);
                 player.sendOverlayMessage(Component.literal(
-                        "§b[PathGen] §6Poin 1 diset: §f" + pos.toShortString()
+                        "§b[PathGen] §6Poin 1 diset: §f" + target.toShortString()
                 ));
                 return InteractionResult.FAIL;
             }
@@ -110,12 +121,13 @@ public class PathGeneratorClient implements ClientModInitializer {
             if (!level.isClientSide() || !STATE.isEnabled()) return InteractionResult.PASS;
             if (hand == InteractionHand.MAIN_HAND && player.isShiftKeyDown()
                     && player.getMainHandItem().is(Items.GOLD_NUGGET)) {
-                STATE.addPoint(hitResult.getBlockPos(), level);
+                BlockPos target = resolveTargetBlock(level, hitResult.getBlockPos());
+                STATE.addPoint(target, level);
                 int count = STATE.getPoints().size();
                 player.sendOverlayMessage(Component.literal(
                         "§b[PathGen] §aPoin " + count + " ditambah: §f"
-                                + hitResult.getBlockPos().toShortString()
-                                + " §7(" + STATE.getCachedBlocks().size() + " blok)"
+                                + target.toShortString()
+                                + " §7(" + STATE.countVisibleBlocks(level) + " blok)"
                 ));
                 return InteractionResult.FAIL;
             }
@@ -140,13 +152,15 @@ public class PathGeneratorClient implements ClientModInitializer {
                     .then(ClientCommands.literal("pos").executes(ctx -> {
                         Minecraft mc = Minecraft.getInstance();
                         if (mc.player != null) {
+                            BlockPos target = resolveTargetBlock(mc.level, mc.player.blockPosition());
                             if (STATE.getPoints().isEmpty()) {
-                                STATE.setFirstPoint(mc.player.blockPosition(), mc.level);
+                                STATE.setFirstPoint(target, mc.level);
                             } else {
-                                STATE.addPoint(mc.player.blockPosition(), mc.level);
+                                STATE.addPoint(target, mc.level);
                             }
                             ctx.getSource().sendFeedback(Component.literal(
-                                    "§b[PathGen] §fPoin ditambah (" + STATE.getPoints().size() + " total)."));
+                                    "§b[PathGen] §fPoin ditambah di " + target.toShortString()
+                                            + " (" + STATE.getPoints().size() + " total)."));
                         }
                         return 1;
                     }))

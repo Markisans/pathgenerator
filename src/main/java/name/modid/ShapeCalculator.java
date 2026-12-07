@@ -26,6 +26,13 @@ public final class ShapeCalculator {
         };
     }
 
+    private static int resolveTargetY(Level level, int x, int baseY, int z, PathState state) {
+        int surfaceY = (state.isFollowTerrain() && level != null)
+                ? snapToSurfaceY(level, x, baseY, z)
+                : baseY;
+        return state.isBuildAboveGround() ? (surfaceY + 1) : surfaceY;
+    }
+
     private static Set<BlockPos> computeNaturalPath(List<BlockPos> pts, PathState state, Level level) {
         Set<BlockPos> result = new LinkedHashSet<>();
         List<Vec3> centerline = sampleSplinePoints(pts, state.getCurveOffset(), true, state.getSeed());
@@ -54,9 +61,7 @@ public final class ShapeCalculator {
                     if (dist <= localRadius + 0.35 + edgeJitter) {
                         int bx = cx + dx;
                         int bz = cz + dz;
-                        int by = state.isFollowTerrain() && level != null
-                                ? snapToSurfaceY(level, bx, cy, bz)
-                                : cy;
+                        int by = resolveTargetY(level, bx, cy, bz, state);
                         result.add(new BlockPos(bx, by, bz));
                     }
                 }
@@ -77,7 +82,7 @@ public final class ShapeCalculator {
             int cz = (int) Math.floor(c.z);
 
             if (state.getWidth() <= 1) {
-                int by = state.isFollowTerrain() && level != null ? snapToSurfaceY(level, cx, cy, cz) : cy;
+                int by = resolveTargetY(level, cx, cy, cz, state);
                 result.add(new BlockPos(cx, by, cz));
             } else {
                 for (int dx = -rCeil; dx <= rCeil; dx++) {
@@ -85,9 +90,7 @@ public final class ShapeCalculator {
                         if (Math.sqrt(dx * dx + dz * dz) <= radius + 0.35) {
                             int bx = cx + dx;
                             int bz = cz + dz;
-                            int by = state.isFollowTerrain() && level != null
-                                    ? snapToSurfaceY(level, bx, cy, bz)
-                                    : cy;
+                            int by = resolveTargetY(level, bx, cy, bz, state);
                             result.add(new BlockPos(bx, by, bz));
                         }
                     }
@@ -103,7 +106,7 @@ public final class ShapeCalculator {
         double dz = edge.getZ() - center.getZ();
         double radius = Math.sqrt(dx * dx + dz * dz);
         if (radius < 0.5) {
-            result.add(center);
+            result.add(new BlockPos(center.getX(), resolveTargetY(level, center.getX(), center.getY(), center.getZ(), state), center.getZ()));
             return result;
         }
 
@@ -121,9 +124,7 @@ public final class ShapeCalculator {
                 if (include) {
                     int bx = center.getX() + x;
                     int bz = center.getZ() + z;
-                    int by = state.isFollowTerrain() && level != null
-                            ? snapToSurfaceY(level, bx, baseY, bz)
-                            : baseY;
+                    int by = resolveTargetY(level, bx, baseY, bz, state);
                     result.add(new BlockPos(bx, by, bz));
                 }
             }
@@ -146,9 +147,7 @@ public final class ShapeCalculator {
                         || (x - minX < border) || (maxX - x < border)
                         || (z - minZ < border) || (maxZ - z < border);
                 if (include) {
-                    int by = state.isFollowTerrain() && level != null
-                            ? snapToSurfaceY(level, x, baseY, z)
-                            : baseY;
+                    int by = resolveTargetY(level, x, baseY, z, state);
                     result.add(new BlockPos(x, by, z));
                 }
             }
@@ -181,7 +180,6 @@ public final class ShapeCalculator {
                     x += perpX * (bend + sway);
                     z += perpZ * (bend + sway);
                 } else {
-                    // Clean horizontal curve bend (left/right)
                     x += perpX * bend;
                     z += perpZ * bend;
                 }
@@ -190,7 +188,6 @@ public final class ShapeCalculator {
             return samples;
         }
 
-        // Multi-point Catmull-Rom spline (3+ control points)
         List<Vec3> ctrl = new ArrayList<>();
         ctrl.add(Vec3.atCenterOf(pts.get(0)));
         for (BlockPos p : pts) ctrl.add(Vec3.atCenterOf(p));
@@ -221,13 +218,13 @@ public final class ShapeCalculator {
         return new Vec3(x, y, z);
     }
 
-    private static boolean isGroundBlock(BlockState state) {
+    public static boolean isGroundBlock(BlockState state) {
         if (state.isAir() || !state.blocksMotion()) return false;
         if (state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)) return false;
         return true;
     }
 
-    private static int snapToSurfaceY(Level level, int x, int baseY, int z) {
+    public static int snapToSurfaceY(Level level, int x, int baseY, int z) {
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(x, baseY, z);
         if (!level.isLoaded(cursor)) return baseY;
 

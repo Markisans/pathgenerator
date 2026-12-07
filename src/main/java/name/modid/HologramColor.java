@@ -1,10 +1,10 @@
 package name.modid;
 
 public enum HologramColor {
-    CYAN("Cyan", 0.20f, 0.88f, 1.00f, 0xFF33E0FF),
-    EMERALD("Emerald", 0.20f, 0.95f, 0.50f, 0xFF33F280),
-    GOLD("Gold", 1.00f, 0.82f, 0.20f, 0xFFFFD133),
-    MAGENTA("Magenta", 0.95f, 0.35f, 0.95f, 0xFFF259F2),
+    CYAN("Cyan", 0.15f, 0.85f, 1.00f, 0xFF26D9FF),
+    EMERALD("Emerald", 0.20f, 0.95f, 0.45f, 0xFF33F273),
+    GOLD("Gold", 1.00f, 0.80f, 0.15f, 0xFFFFCC26),
+    MAGENTA("Magenta", 0.95f, 0.30f, 0.95f, 0xFFF24DF2),
     WHITE("White", 0.95f, 0.95f, 1.00f, 0xFFF2F2FF);
 
     public final String displayName;
