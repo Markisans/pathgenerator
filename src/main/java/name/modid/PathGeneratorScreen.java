@@ -21,6 +21,7 @@ public class PathGeneratorScreen extends Screen {
         rebuildWidgets();
     }
 
+    @Override
     protected void rebuildWidgets() {
         clearWidgets();
         Minecraft mc = Minecraft.getInstance();

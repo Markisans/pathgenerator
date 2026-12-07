@@ -22,11 +22,11 @@ public class PathState {
     private ShapeMode mode = ShapeMode.NATURAL_PATH;
     private HologramColor color = HologramColor.CYAN;
     private int width = 3;
-    private int curveOffset = 4;
+    private int curveOffset = 3;
     private int naturalRoughness = 35;
     private boolean followTerrain = true;
     private boolean filled = false;
-    private boolean hidePlacedBlocks = true;
+    private boolean hidePlacedBlocks = false;
     private long seed = 1337L;
     private long lastToggleTimeMs = 0L;
 

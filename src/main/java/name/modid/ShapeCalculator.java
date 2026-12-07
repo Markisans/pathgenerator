@@ -1,7 +1,9 @@
 package name.modid;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -19,8 +21,8 @@ public final class ShapeCalculator {
         return switch (state.getMode()) {
             case NATURAL_PATH -> computeNaturalPath(pts, state, level);
             case CURVE -> computeCurve(pts, state, level);
-            case CIRCLE -> computeCircle(pts.get(0), pts.get(1), state);
-            case SQUARE -> computeSquare(pts.get(0), pts.get(1), state);
+            case CIRCLE -> computeCircle(pts.get(0), pts.get(1), state, level);
+            case SQUARE -> computeSquare(pts.get(0), pts.get(1), state, level);
         };
     }
 
@@ -95,7 +97,7 @@ public final class ShapeCalculator {
         return result;
     }
 
-    private static Set<BlockPos> computeCircle(BlockPos center, BlockPos edge, PathState state) {
+    private static Set<BlockPos> computeCircle(BlockPos center, BlockPos edge, PathState state, Level level) {
         Set<BlockPos> result = new LinkedHashSet<>();
         double dx = edge.getX() - center.getX();
         double dz = edge.getZ() - center.getZ();
@@ -108,44 +110,46 @@ public final class ShapeCalculator {
         int rCeil = (int) Math.ceil(radius + 1);
         double thickness = Math.max(1.0, state.getWidth());
         double innerRadius = Math.max(0.0, radius - thickness + 0.5);
-        int y = center.getY();
+        int baseY = center.getY();
 
         for (int x = -rCeil; x <= rCeil; x++) {
             for (int z = -rCeil; z <= rCeil; z++) {
                 double d = Math.sqrt(x * x + z * z);
-                if (state.isFilled()) {
-                    if (d <= radius + 0.4) {
-                        result.add(new BlockPos(center.getX() + x, y, center.getZ() + z));
-                    }
-                } else {
-                    if (d <= radius + 0.45 && d >= innerRadius - 0.45) {
-                        result.add(new BlockPos(center.getX() + x, y, center.getZ() + z));
-                    }
+                boolean include = state.isFilled()
+                        ? (d <= radius + 0.4)
+                        : (d <= radius + 0.45 && d >= innerRadius - 0.45);
+                if (include) {
+                    int bx = center.getX() + x;
+                    int bz = center.getZ() + z;
+                    int by = state.isFollowTerrain() && level != null
+                            ? snapToSurfaceY(level, bx, baseY, bz)
+                            : baseY;
+                    result.add(new BlockPos(bx, by, bz));
                 }
             }
         }
         return result;
     }
 
-    private static Set<BlockPos> computeSquare(BlockPos p1, BlockPos p2, PathState state) {
+    private static Set<BlockPos> computeSquare(BlockPos p1, BlockPos p2, PathState state, Level level) {
         Set<BlockPos> result = new LinkedHashSet<>();
         int minX = Math.min(p1.getX(), p2.getX());
         int maxX = Math.max(p1.getX(), p2.getX());
         int minZ = Math.min(p1.getZ(), p2.getZ());
         int maxZ = Math.max(p1.getZ(), p2.getZ());
-        int y = p1.getY();
+        int baseY = p1.getY();
         int border = Math.max(1, state.getWidth());
 
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
-                if (state.isFilled()) {
-                    result.add(new BlockPos(x, y, z));
-                } else {
-                    boolean onEdge = (x - minX < border) || (maxX - x < border)
-                            || (z - minZ < border) || (maxZ - z < border);
-                    if (onEdge) {
-                        result.add(new BlockPos(x, y, z));
-                    }
+                boolean include = state.isFilled()
+                        || (x - minX < border) || (maxX - x < border)
+                        || (z - minZ < border) || (maxZ - z < border);
+                if (include) {
+                    int by = state.isFollowTerrain() && level != null
+                            ? snapToSurfaceY(level, x, baseY, z)
+                            : baseY;
+                    result.add(new BlockPos(x, by, z));
                 }
             }
         }
@@ -158,7 +162,7 @@ public final class ShapeCalculator {
             Vec3 a = Vec3.atCenterOf(pts.get(0));
             Vec3 b = Vec3.atCenterOf(pts.get(1));
             double dist = a.distanceTo(b);
-            int steps = Math.max(12, (int) Math.ceil(dist * 3.0));
+            int steps = Math.max(16, (int) Math.ceil(dist * 3.0));
             double dx = b.x - a.x;
             double dz = b.z - a.z;
             double horiz = Math.sqrt(dx * dx + dz * dz);
@@ -171,19 +175,22 @@ public final class ShapeCalculator {
                 double y = a.y + (b.y - a.y) * t;
                 double z = a.z + (b.z - a.z) * t;
 
+                double bend = 4.0 * curveOffset * t * (1.0 - t);
                 if (organicSway) {
-                    double bend = 4.0 * curveOffset * t * (1.0 - t);
-                    double sway = Math.sin(t * Math.PI * 2.0) * (Math.min(4.0, dist * 0.08)) * (valueNoise(t * 2.5, seed) - 0.5) * 2.0;
+                    double sway = Math.sin(t * Math.PI * 2.0) * (Math.min(3.5, dist * 0.07)) * (valueNoise(t * 2.5, seed) - 0.5) * 2.0;
                     x += perpX * (bend + sway);
                     z += perpZ * (bend + sway);
                 } else {
-                    y += 4.0 * curveOffset * t * (1.0 - t);
+                    // Clean horizontal curve bend (left/right)
+                    x += perpX * bend;
+                    z += perpZ * bend;
                 }
                 samples.add(new Vec3(x, y, z));
             }
             return samples;
         }
 
+        // Multi-point Catmull-Rom spline (3+ control points)
         List<Vec3> ctrl = new ArrayList<>();
         ctrl.add(Vec3.atCenterOf(pts.get(0)));
         for (BlockPos p : pts) ctrl.add(Vec3.atCenterOf(p));
@@ -196,7 +203,7 @@ public final class ShapeCalculator {
             Vec3 p3 = ctrl.get(i + 2);
 
             double segDist = p1.distanceTo(p2);
-            int steps = Math.max(8, (int) Math.ceil(segDist * 3.0));
+            int steps = Math.max(10, (int) Math.ceil(segDist * 3.0));
             for (int s = 0; s <= steps; s++) {
                 double t = (double) s / steps;
                 samples.add(catmullRom(p0, p1, p2, p3, t));
@@ -214,16 +221,30 @@ public final class ShapeCalculator {
         return new Vec3(x, y, z);
     }
 
+    private static boolean isGroundBlock(BlockState state) {
+        if (state.isAir() || !state.blocksMotion()) return false;
+        if (state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)) return false;
+        return true;
+    }
+
     private static int snapToSurfaceY(Level level, int x, int baseY, int z) {
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(x, baseY, z);
         if (!level.isLoaded(cursor)) return baseY;
-        for (int dy = 6; dy >= -6; dy--) {
-            cursor.set(x, baseY + dy, z);
-            if (!level.getBlockState(cursor).isAir() && level.getBlockState(cursor.above()).isAir()) {
-                return baseY + dy;
+
+        int bestY = baseY;
+        int bestDist = Integer.MAX_VALUE;
+        for (int dy = -16; dy <= 16; dy++) {
+            int y = baseY + dy;
+            cursor.set(x, y, z);
+            if (isGroundBlock(level.getBlockState(cursor)) && !isGroundBlock(level.getBlockState(cursor.above()))) {
+                int dist = Math.abs(dy);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestY = y;
+                }
             }
         }
-        return baseY;
+        return bestY;
     }
 
     private static double hash2D(int x, int z, long seed) {
