@@ -15,6 +15,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Renders Litematica-style translucent solid block overlays using two clean passes:
+ *   Pass 1: RenderTypes.debugQuads() -> smooth semi-transparent colored glass faces (exposed faces only)
+ *   Pass 2: RenderTypes.lines()      -> crisp exterior border outlines (no messy hatched wire cages)
+ */
 public final class HologramRenderer {
     private static final double MAX_RENDER_DIST_SQ = 96.0 * 96.0;
 
@@ -34,10 +39,11 @@ public final class HologramRenderer {
         poseStack.pushPose();
         poseStack.translate(-cam.x, -cam.y, -cam.z);
 
-        VertexConsumer lines = consumers.getBuffer(RenderTypes.lines());
+        PoseStack.Pose pose = poseStack.last();
+        Matrix4f mat = pose.pose();
         HologramColor col = state.getColor();
 
-        // Collect visible ghost blocks first so adjacent faces can be culled cleanly (like Litematica)
+        // Collect visible blocks first so shared inner faces are culled cleanly (like Litematica)
         Set<BlockPos> visible = new HashSet<>();
         for (BlockPos pos : state.getCachedBlocks()) {
             double dx = pos.getX() + 0.5 - cam.x;
@@ -48,7 +54,16 @@ public final class HologramRenderer {
             visible.add(pos);
         }
 
-        // Render Litematica-style 3D translucent ghost blocks (exposed faces only + crisp outer borders)
+        // Litematica-style expansion (RenderUtils.java uses expand = 0.002-0.004) to hug target blocks with zero Z-fighting
+        float expand = state.isBuildAboveGround() ? 0.002f : 0.004f;
+        List<BlockPos> pts = state.getPoints();
+
+        // ============================================================
+        // PASS 1: Solid Translucent Quads (Litematica-style ghost fill)
+        // ============================================================
+        VertexConsumer quads = consumers.getBuffer(RenderTypes.debugQuads());
+        float fillAlpha = 0.40f;
+
         for (BlockPos pos : visible) {
             boolean showUp = !visible.contains(pos.above());
             boolean showDown = !visible.contains(pos.below());
@@ -57,137 +72,174 @@ public final class HologramRenderer {
             boolean showWest = !visible.contains(pos.west());
             boolean showEast = !visible.contains(pos.east());
 
-            drawGhostBlock(poseStack, lines, pos, col.r, col.g, col.b,
+            // When hugging ground blocks, skip buried faces hidden inside neighboring solid blocks
+            if (!state.isBuildAboveGround()) {
+                if (showDown && level.getBlockState(pos.below()).blocksMotion()) showDown = false;
+                if (showNorth && level.getBlockState(pos.north()).blocksMotion()) showNorth = false;
+                if (showSouth && level.getBlockState(pos.south()).blocksMotion()) showSouth = false;
+                if (showWest && level.getBlockState(pos.west()).blocksMotion()) showWest = false;
+                if (showEast && level.getBlockState(pos.east()).blocksMotion()) showEast = false;
+            }
+
+            drawSolidFaces(mat, quads, pos, expand, col.r, col.g, col.b, fillAlpha,
                     showUp, showDown, showNorth, showSouth, showWest, showEast);
         }
 
-        // Render Control Points hugging the exact clicked block (Poin 1 = Gold, Poin 2+ = Bright Green)
-        List<BlockPos> pts = state.getPoints();
+        // Translucent fill for Control Points (Poin 1 = Gold, Poin 2+ = Bright Green)
         for (int i = 0; i < pts.size(); i++) {
             BlockPos p = pts.get(i);
-            float r = (i == 0) ? 1.0f : 0.20f;
-            float g = (i == 0) ? 0.85f : 1.0f;
-            float b = (i == 0) ? 0.10f : 0.35f;
-            drawControlPointBlock(poseStack, lines, p, r, g, b);
+            float r = (i == 0) ? 1.00f : 0.15f;
+            float g = (i == 0) ? 0.82f : 0.95f;
+            float b = (i == 0) ? 0.10f : 0.30f;
+            drawSolidFaces(mat, quads, p, 0.008f, r, g, b, 0.45f,
+                    true, !level.getBlockState(p.below()).blocksMotion(),
+                    !level.getBlockState(p.north()).blocksMotion(),
+                    !level.getBlockState(p.south()).blocksMotion(),
+                    !level.getBlockState(p.west()).blocksMotion(),
+                    !level.getBlockState(p.east()).blocksMotion());
+        }
+
+        if (consumers instanceof MultiBufferSource.BufferSource bs) {
+            bs.endBatch(RenderTypes.debugQuads());
+        }
+
+        // ============================================================
+        // PASS 2: Crisp Thin Exterior Outlines (Litematica style)
+        // ============================================================
+        VertexConsumer lines = consumers.getBuffer(RenderTypes.lines());
+
+        for (BlockPos pos : visible) {
+            boolean hasUp = visible.contains(pos.above());
+            boolean hasDown = visible.contains(pos.below());
+            boolean hasNorth = visible.contains(pos.north());
+            boolean hasSouth = visible.contains(pos.south());
+            boolean hasWest = visible.contains(pos.west());
+            boolean hasEast = visible.contains(pos.east());
+
+            float x1 = pos.getX() - expand;
+            float y1 = pos.getY() - expand;
+            float z1 = pos.getZ() - expand;
+            float x2 = pos.getX() + 1.0f + expand;
+            float y2 = pos.getY() + 1.0f + expand;
+            float z2 = pos.getZ() + 1.0f + expand;
+
+            // Top face perimeter: crisp on outer boundary, subtle grid divider between adjacent blocks
+            if (!hasUp) {
+                line(mat, pose, lines, x1, y2, z1, x2, y2, z1, col.r, col.g, col.b, hasNorth ? 0.28f : 0.95f, hasNorth ? 1.0f : 2.0f);
+                line(mat, pose, lines, x2, y2, z1, x2, y2, z2, col.r, col.g, col.b, hasEast  ? 0.28f : 0.95f, hasEast  ? 1.0f : 2.0f);
+                line(mat, pose, lines, x2, y2, z2, x1, y2, z2, col.r, col.g, col.b, hasSouth ? 0.28f : 0.95f, hasSouth ? 1.0f : 2.0f);
+                line(mat, pose, lines, x1, y2, z2, x1, y2, z1, col.r, col.g, col.b, hasWest  ? 0.28f : 0.95f, hasWest  ? 1.0f : 2.0f);
+            }
+
+            // Bottom & vertical edges only on exposed corners (keeps 3D volume crisp without cage clutter)
+            if (state.isBuildAboveGround()) {
+                if (!hasDown) {
+                    if (!hasNorth) line(mat, pose, lines, x1, y1, z1, x2, y1, z1, col.r, col.g, col.b, 0.85f, 1.5f);
+                    if (!hasEast)  line(mat, pose, lines, x2, y1, z1, x2, y1, z2, col.r, col.g, col.b, 0.85f, 1.5f);
+                    if (!hasSouth) line(mat, pose, lines, x2, y1, z2, x1, y1, z2, col.r, col.g, col.b, 0.85f, 1.5f);
+                    if (!hasWest)  line(mat, pose, lines, x1, y1, z2, x1, y1, z1, col.r, col.g, col.b, 0.85f, 1.5f);
+                }
+                if (!hasNorth && !hasWest) line(mat, pose, lines, x1, y1, z1, x1, y2, z1, col.r, col.g, col.b, 0.85f, 1.5f);
+                if (!hasNorth && !hasEast) line(mat, pose, lines, x2, y1, z1, x2, y2, z1, col.r, col.g, col.b, 0.85f, 1.5f);
+                if (!hasSouth && !hasEast) line(mat, pose, lines, x2, y1, z2, x2, y2, z2, col.r, col.g, col.b, 0.85f, 1.5f);
+                if (!hasSouth && !hasWest) line(mat, pose, lines, x1, y1, z2, x1, y2, z2, col.r, col.g, col.b, 0.85f, 1.5f);
+            } else {
+                // When hugging ground steps/hills, outline only exposed vertical cliff faces
+                boolean expN = !hasNorth && !level.getBlockState(pos.north()).blocksMotion();
+                boolean expS = !hasSouth && !level.getBlockState(pos.south()).blocksMotion();
+                boolean expW = !hasWest  && !level.getBlockState(pos.west()).blocksMotion();
+                boolean expE = !hasEast  && !level.getBlockState(pos.east()).blocksMotion();
+                if (expN || expW) line(mat, pose, lines, x1, y1, z1, x1, y2, z1, col.r, col.g, col.b, 0.85f, 1.5f);
+                if (expN || expE) line(mat, pose, lines, x2, y1, z1, x2, y2, z1, col.r, col.g, col.b, 0.85f, 1.5f);
+                if (expS || expE) line(mat, pose, lines, x2, y1, z2, x2, y2, z2, col.r, col.g, col.b, 0.85f, 1.5f);
+                if (expS || expW) line(mat, pose, lines, x1, y1, z2, x1, y2, z2, col.r, col.g, col.b, 0.85f, 1.5f);
+            }
+        }
+
+        // Crisp outlines for Control Points (Poin 1 = Gold, Poin 2+ = Bright Green)
+        for (int i = 0; i < pts.size(); i++) {
+            BlockPos p = pts.get(i);
+            float r = (i == 0) ? 1.00f : 0.20f;
+            float g = (i == 0) ? 0.88f : 1.00f;
+            float b = (i == 0) ? 0.15f : 0.35f;
+            drawFullBoxOutline(mat, pose, lines, p, 0.009f, r, g, b, 1.0f, 2.5f);
+        }
+
+        if (consumers instanceof MultiBufferSource.BufferSource bs) {
+            bs.endBatch(RenderTypes.lines());
         }
 
         poseStack.popPose();
     }
 
-    private static void drawGhostBlock(PoseStack stack, VertexConsumer consumer, BlockPos pos,
-                                       float r, float g, float b,
+    private static void drawSolidFaces(Matrix4f mat, VertexConsumer quads, BlockPos pos, float expand,
+                                       float r, float g, float b, float a,
                                        boolean up, boolean down, boolean north, boolean south, boolean west, boolean east) {
-        PoseStack.Pose pose = stack.last();
-        Matrix4f mat = pose.pose();
+        float x1 = pos.getX() - expand;
+        float y1 = pos.getY() - expand;
+        float z1 = pos.getZ() - expand;
+        float x2 = pos.getX() + 1.0f + expand;
+        float y2 = pos.getY() + 1.0f + expand;
+        float z2 = pos.getZ() + 1.0f + expand;
 
-        // Slight expansion (-0.002f) prevents Z-fighting with adjacent ground blocks
-        float x1 = pos.getX() - 0.002f;
-        float y1 = pos.getY() - 0.002f;
-        float z1 = pos.getZ() - 0.002f;
-        float x2 = pos.getX() + 1.002f;
-        float y2 = pos.getY() + 1.002f;
-        float z2 = pos.getZ() + 1.002f;
-
-        float edgeA = 0.95f;
-        float fillA = 0.30f;
-
-        // Top face (Y+)
+        // Subtle directional shading just like real Minecraft / Litematica blocks
         if (up) {
-            quadOutline(mat, pose, consumer, x1, y2, z1, x2, y2, z1, x2, y2, z2, x1, y2, z2, r, g, b, edgeA);
-            shadeTopBottom(mat, pose, consumer, x1, x2, z1, z2, y2, r, g, b, fillA);
+            quad(mat, quads, x1, y2, z1, x1, y2, z2, x2, y2, z2, x2, y2, z1, r, g, b, a);
         }
-        // Bottom face (Y-)
         if (down) {
-            quadOutline(mat, pose, consumer, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2, r, g, b, edgeA * 0.8f);
-            shadeTopBottom(mat, pose, consumer, x1, x2, z1, z2, y1, r, g, b, fillA * 0.7f);
+            quad(mat, quads, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2, r * 0.60f, g * 0.60f, b * 0.60f, a);
         }
-        // North face (Z-)
         if (north) {
-            quadOutline(mat, pose, consumer, x1, y1, z1, x2, y1, z1, x2, y2, z1, x1, y2, z1, r, g, b, edgeA);
-            shadeNorthSouth(mat, pose, consumer, x1, x2, y1, y2, z1, r, g, b, fillA);
+            quad(mat, quads, x1, y1, z1, x1, y2, z1, x2, y2, z1, x2, y1, z1, r * 0.85f, g * 0.85f, b * 0.85f, a);
         }
-        // South face (Z+)
         if (south) {
-            quadOutline(mat, pose, consumer, x1, y1, z2, x2, y1, z2, x2, y2, z2, x1, y2, z2, r, g, b, edgeA);
-            shadeNorthSouth(mat, pose, consumer, x1, x2, y1, y2, z2, r, g, b, fillA);
+            quad(mat, quads, x1, y1, z2, x2, y1, z2, x2, y2, z2, x1, y2, z2, r * 0.85f, g * 0.85f, b * 0.85f, a);
         }
-        // West face (X-)
         if (west) {
-            quadOutline(mat, pose, consumer, x1, y1, z1, x1, y1, z2, x1, y2, z2, x1, y2, z1, r, g, b, edgeA);
-            shadeWestEast(mat, pose, consumer, z1, z2, y1, y2, x1, r, g, b, fillA);
+            quad(mat, quads, x1, y1, z1, x1, y1, z2, x1, y2, z2, x1, y2, z1, r * 0.72f, g * 0.72f, b * 0.72f, a);
         }
-        // East face (X+)
         if (east) {
-            quadOutline(mat, pose, consumer, x2, y1, z1, x2, y1, z2, x2, y2, z2, x2, y2, z1, r, g, b, edgeA);
-            shadeWestEast(mat, pose, consumer, z1, z2, y1, y2, x2, r, g, b, fillA);
+            quad(mat, quads, x2, y1, z1, x2, y2, z1, x2, y2, z2, x2, y1, z2, r * 0.72f, g * 0.72f, b * 0.72f, a);
         }
     }
 
-    private static void drawControlPointBlock(PoseStack stack, VertexConsumer consumer, BlockPos pos,
-                                              float r, float g, float b) {
-        PoseStack.Pose pose = stack.last();
-        Matrix4f mat = pose.pose();
-
-        float x1 = pos.getX() - 0.006f;
-        float y1 = pos.getY() - 0.006f;
-        float z1 = pos.getZ() - 0.006f;
-        float x2 = pos.getX() + 1.006f;
-        float y2 = pos.getY() + 1.006f;
-        float z2 = pos.getZ() + 1.006f;
-
-        // Crisp 3D highlight box + top cross hugging the exact marked block
-        quadOutline(mat, pose, consumer, x1, y2, z1, x2, y2, z1, x2, y2, z2, x1, y2, z2, r, g, b, 1.0f);
-        quadOutline(mat, pose, consumer, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2, r, g, b, 1.0f);
-        line(mat, pose, consumer, x1, y1, z1, x1, y2, z1, r, g, b, 1.0f, 2.5f);
-        line(mat, pose, consumer, x2, y1, z1, x2, y2, z1, r, g, b, 1.0f, 2.5f);
-        line(mat, pose, consumer, x2, y1, z2, x2, y2, z2, r, g, b, 1.0f, 2.5f);
-        line(mat, pose, consumer, x1, y1, z2, x1, y2, z2, r, g, b, 1.0f, 2.5f);
-
-        // Top X marker
-        line(mat, pose, consumer, x1, y2, z1, x2, y2, z2, r, g, b, 0.9f, 2.5f);
-        line(mat, pose, consumer, x2, y2, z1, x1, y2, z2, r, g, b, 0.9f, 2.5f);
+    private static void quad(Matrix4f mat, VertexConsumer consumer,
+                             float x1, float y1, float z1,
+                             float x2, float y2, float z2,
+                             float x3, float y3, float z3,
+                             float x4, float y4, float z4,
+                             float r, float g, float b, float a) {
+        consumer.addVertex(mat, x1, y1, z1).setColor(r, g, b, a);
+        consumer.addVertex(mat, x2, y2, z2).setColor(r, g, b, a);
+        consumer.addVertex(mat, x3, y3, z3).setColor(r, g, b, a);
+        consumer.addVertex(mat, x4, y4, z4).setColor(r, g, b, a);
     }
 
-    private static void quadOutline(Matrix4f mat, PoseStack.Pose pose, VertexConsumer c,
-                                    float ax, float ay, float az,
-                                    float bx, float by, float bz,
-                                    float cx, float cy, float cz,
-                                    float dx, float dy, float dz,
-                                    float r, float g, float b, float a) {
-        line(mat, pose, c, ax, ay, az, bx, by, bz, r, g, b, a, 2.0f);
-        line(mat, pose, c, bx, by, bz, cx, cy, cz, r, g, b, a, 2.0f);
-        line(mat, pose, c, cx, cy, cz, dx, dy, dz, r, g, b, a, 2.0f);
-        line(mat, pose, c, dx, dy, dz, ax, ay, az, r, g, b, a, 2.0f);
-    }
+    private static void drawFullBoxOutline(Matrix4f mat, PoseStack.Pose pose, VertexConsumer lines,
+                                           BlockPos pos, float expand,
+                                           float r, float g, float b, float a, float width) {
+        float x1 = pos.getX() - expand;
+        float y1 = pos.getY() - expand;
+        float z1 = pos.getZ() - expand;
+        float x2 = pos.getX() + 1.0f + expand;
+        float y2 = pos.getY() + 1.0f + expand;
+        float z2 = pos.getZ() + 1.0f + expand;
 
-    private static void shadeTopBottom(Matrix4f mat, PoseStack.Pose pose, VertexConsumer c,
-                                       float x1, float x2, float z1, float z2, float y,
-                                       float r, float g, float b, float a) {
-        for (int i = 1; i <= 4; i++) {
-            float t = i / 5.0f;
-            float z = z1 + (z2 - z1) * t;
-            line(mat, pose, c, x1, y, z, x2, y, z, r, g, b, a, 4.0f);
-        }
-    }
-
-    private static void shadeNorthSouth(Matrix4f mat, PoseStack.Pose pose, VertexConsumer c,
-                                        float x1, float x2, float y1, float y2, float z,
-                                        float r, float g, float b, float a) {
-        for (int i = 1; i <= 4; i++) {
-            float t = i / 5.0f;
-            float y = y1 + (y2 - y1) * t;
-            line(mat, pose, c, x1, y, z, x2, y, z, r, g, b, a, 4.0f);
-        }
-    }
-
-    private static void shadeWestEast(Matrix4f mat, PoseStack.Pose pose, VertexConsumer c,
-                                      float z1, float z2, float y1, float y2, float x,
-                                      float r, float g, float b, float a) {
-        for (int i = 1; i <= 4; i++) {
-            float t = i / 5.0f;
-            float y = y1 + (y2 - y1) * t;
-            line(mat, pose, c, x, y, z1, x, y, z2, r, g, b, a, 4.0f);
-        }
+        // Top
+        line(mat, pose, lines, x1, y2, z1, x2, y2, z1, r, g, b, a, width);
+        line(mat, pose, lines, x2, y2, z1, x2, y2, z2, r, g, b, a, width);
+        line(mat, pose, lines, x2, y2, z2, x1, y2, z2, r, g, b, a, width);
+        line(mat, pose, lines, x1, y2, z2, x1, y2, z1, r, g, b, a, width);
+        // Bottom
+        line(mat, pose, lines, x1, y1, z1, x2, y1, z1, r, g, b, a, width);
+        line(mat, pose, lines, x2, y1, z1, x2, y1, z2, r, g, b, a, width);
+        line(mat, pose, lines, x2, y1, z2, x1, y1, z2, r, g, b, a, width);
+        line(mat, pose, lines, x1, y1, z2, x1, y1, z1, r, g, b, a, width);
+        // Verticals
+        line(mat, pose, lines, x1, y1, z1, x1, y2, z1, r, g, b, a, width);
+        line(mat, pose, lines, x2, y1, z1, x2, y2, z1, r, g, b, a, width);
+        line(mat, pose, lines, x2, y1, z2, x2, y2, z2, r, g, b, a, width);
+        line(mat, pose, lines, x1, y1, z2, x1, y2, z2, r, g, b, a, width);
     }
 
     private static void line(Matrix4f mat, PoseStack.Pose pose, VertexConsumer consumer,

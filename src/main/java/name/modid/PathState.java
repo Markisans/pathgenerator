@@ -5,14 +5,17 @@ import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public class PathState {
@@ -25,9 +28,9 @@ public class PathState {
     private int curveOffset = 3;
     private int naturalRoughness = 35;
     private boolean followTerrain = true;
-    // true = place ghost blocks ON TOP OF the ground (surfaceY + 1), just like Litematica
-    // false = wrap the exact ground block itself (surfaceY) for digging/replacing paths
-    private boolean buildAboveGround = true;
+    // false (DEFAULT) = hugs the EXACT ground/marked block (surfaceY) like Litematica block overlay
+    // true = places ghost blocks 1 block ABOVE the ground (surfaceY + 1) for walls/structures
+    private boolean buildAboveGround = false;
     private boolean filled = false;
     private boolean hidePlacedBlocks = true;
     private long seed = 1337L;
@@ -35,6 +38,7 @@ public class PathState {
 
     private final List<BlockPos> points = new ArrayList<>();
     private final Set<BlockPos> cachedBlocks = new LinkedHashSet<>();
+    private final Map<BlockPos, BlockState> initialStates = new HashMap<>();
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) {
@@ -92,11 +96,25 @@ public class PathState {
     public boolean isHidePlacedBlocks() { return hidePlacedBlocks; }
     public void toggleHidePlacedBlocks() { this.hidePlacedBlocks = !this.hidePlacedBlocks; }
 
+    /**
+     * Smart Auto-Hide:
+     * - When building above ground (+1 Y): hides as soon as a solid block is placed there.
+     * - When hugging ground blocks (Nempel Blok): hides as soon as the player replaces/shovels
+     *   the block into something different from its initial state (so initial grass stays visible!).
+     */
     public boolean shouldHideBlock(Level level, BlockPos pos) {
-        if (!hidePlacedBlocks || !buildAboveGround || level == null) {
+        if (!hidePlacedBlocks || level == null) {
             return false;
         }
-        return level.getBlockState(pos).blocksMotion();
+        BlockState current = level.getBlockState(pos);
+        if (buildAboveGround) {
+            return current.blocksMotion();
+        }
+        BlockState initial = initialStates.get(pos);
+        if (initial == null) {
+            return false;
+        }
+        return !current.equals(initial);
     }
 
     public long getSeed() { return seed; }
@@ -133,16 +151,24 @@ public class PathState {
     public void clearPoints() {
         points.clear();
         cachedBlocks.clear();
+        initialStates.clear();
     }
 
     public void recalculate(Level level) {
         cachedBlocks.clear();
+        initialStates.clear();
         if (points.size() < 2) return;
-        cachedBlocks.addAll(ShapeCalculator.compute(this, level));
+        Set<BlockPos> computed = ShapeCalculator.compute(this, level);
+        cachedBlocks.addAll(computed);
+        if (level != null) {
+            for (BlockPos pos : computed) {
+                initialStates.put(pos, level.getBlockState(pos));
+            }
+        }
     }
 
     public int countVisibleBlocks(Level level) {
-        if (level == null || !hidePlacedBlocks || !buildAboveGround) {
+        if (level == null || !hidePlacedBlocks) {
             return cachedBlocks.size();
         }
         int visible = 0;
@@ -224,9 +250,9 @@ public class PathState {
         int curveOffset;
         int naturalRoughness;
         boolean followTerrain;
-        boolean buildAboveGround = true;
+        boolean buildAboveGround = false;
         boolean filled;
-        boolean hidePlacedBlocks;
+        boolean hidePlacedBlocks = true;
         long seed;
         List<int[]> points;
     }

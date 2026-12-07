@@ -220,7 +220,7 @@ public final class ShapeCalculator {
 
     public static boolean isGroundBlock(BlockState state) {
         if (state.isAir() || !state.blocksMotion()) return false;
-        if (state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)) return false;
+        if (state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS) || state.is(BlockTags.REPLACEABLE)) return false;
         return true;
     }
 

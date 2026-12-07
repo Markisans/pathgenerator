@@ -91,9 +91,9 @@ public class PathGeneratorScreen extends Screen {
             rebuildWidgets();
         }).bounds(cx + 5, top + row * 2, 150, 20).build());
 
-        // Row 3: Placement Mode (On Top of Ground vs Replace Ground) & Follow Terrain
+        // Row 3: Placement Mode (Nempel Blok vs Di Atas Blok +1Y) & Follow Terrain
         addRenderableWidget(Button.builder(
-                Component.literal("Posisi: " + (state.isBuildAboveGround() ? "§eDi Atas Tanah" : "§bGanti Tanah")),
+                Component.literal("Posisi: " + (state.isBuildAboveGround() ? "§eDi Atas (+1Y)" : "§aNempel Blok")),
                 b -> {
                     state.toggleBuildAboveGround(mc.level);
                     rebuildWidgets();
