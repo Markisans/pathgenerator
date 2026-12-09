@@ -1,6 +1,7 @@
 package name.modid;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -23,6 +24,8 @@ import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
+
 public class PathGeneratorClient implements ClientModInitializer {
     public static final String MOD_ID = "pathgenerator";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
@@ -41,10 +44,10 @@ public class PathGeneratorClient implements ClientModInitializer {
         registerGoldNuggetEvents();
         registerCommands();
         registerRenderers();
-        LOGGER.info("PathGenerator client-side mod initialized for 26.1.2.");
+        LOGGER.info("PathGenerator v7 client-side mod initialized for 26.1.2.");
     }
 
-    private static BlockPos resolveTargetBlock(Level level, BlockPos clicked) {
+    public static BlockPos resolveTargetBlock(Level level, BlockPos clicked) {
         if (level == null) return clicked.immutable();
         if (!level.getBlockState(clicked).blocksMotion() && level.getBlockState(clicked.below()).blocksMotion()) {
             return clicked.below().immutable();
@@ -124,10 +127,11 @@ public class PathGeneratorClient implements ClientModInitializer {
                 BlockPos target = resolveTargetBlock(level, hitResult.getBlockPos());
                 STATE.addPoint(target, level);
                 int count = STATE.getPoints().size();
+                int visible = STATE.countVisibleBlocks(level);
                 player.sendOverlayMessage(Component.literal(
                         "§b[PathGen] §aPoin " + count + " ditambah: §f"
                                 + target.toShortString()
-                                + " §7(" + STATE.countVisibleBlocks(level) + " blok)"
+                                + " §7(" + PathState.formatBlocksWithStacks(visible) + ")"
                 ));
                 return InteractionResult.FAIL;
             }
@@ -164,6 +168,30 @@ public class PathGeneratorClient implements ClientModInitializer {
                         }
                         return 1;
                     }))
+                    .then(ClientCommands.literal("nudge")
+                            .then(ClientCommands.argument("dx", IntegerArgumentType.integer(-64, 64))
+                                    .then(ClientCommands.argument("dy", IntegerArgumentType.integer(-64, 64))
+                                            .then(ClientCommands.argument("dz", IntegerArgumentType.integer(-64, 64))
+                                                    .executes(ctx -> {
+                                                        Minecraft mc = Minecraft.getInstance();
+                                                        int idx = STATE.getPoints().size() - 1;
+                                                        int dx = IntegerArgumentType.getInteger(ctx, "dx");
+                                                        int dy = IntegerArgumentType.getInteger(ctx, "dy");
+                                                        int dz = IntegerArgumentType.getInteger(ctx, "dz");
+                                                        if (STATE.nudgePoint(idx, dx, dy, dz, mc.level)) {
+                                                            ctx.getSource().sendFeedback(Component.literal(
+                                                                    "§b[PathGen] §fPoin terakhir digeser (" + dx + ", " + dy + ", " + dz + ")."));
+                                                        } else {
+                                                            ctx.getSource().sendFeedback(Component.literal("§cBelum ada poin untuk digeser."));
+                                                        }
+                                                        return 1;
+                                                    })))))
+                    .then(ClientCommands.literal("refresh").executes(ctx -> {
+                        Minecraft mc = Minecraft.getInstance();
+                        STATE.refreshTerrain(mc.level);
+                        ctx.getSource().sendFeedback(Component.literal("§b[PathGen] §aKontur tanah dipindai ulang."));
+                        return 1;
+                    }))
                     .then(ClientCommands.literal("undo").executes(ctx -> {
                         Minecraft mc = Minecraft.getInstance();
                         STATE.undoLastPoint(mc.level);
@@ -183,15 +211,51 @@ public class PathGeneratorClient implements ClientModInitializer {
                                 ctx.getSource().sendFeedback(Component.literal("§b[PathGen] §fMode: " + m.getDisplayName()));
                                 return 1;
                             })))
-                    .then(ClientCommands.literal("save").executes(ctx -> {
-                        boolean ok = STATE.savePreset();
-                        ctx.getSource().sendFeedback(Component.literal(ok ? "§aPreset disimpan." : "§cGagal simpan."));
-                        return 1;
-                    }))
-                    .then(ClientCommands.literal("load").executes(ctx -> {
-                        Minecraft mc = Minecraft.getInstance();
-                        boolean ok = STATE.loadPreset(mc.level);
-                        ctx.getSource().sendFeedback(Component.literal(ok ? "§aPreset dimuat." : "§cPreset belum ada."));
+                    .then(ClientCommands.literal("save")
+                            .executes(ctx -> {
+                                boolean ok = STATE.savePreset("default");
+                                ctx.getSource().sendFeedback(Component.literal(ok ? "§aPreset 'default' disimpan." : "§cGagal simpan."));
+                                return 1;
+                            })
+                            .then(ClientCommands.argument("name", StringArgumentType.word()).executes(ctx -> {
+                                String n = StringArgumentType.getString(ctx, "name");
+                                boolean ok = STATE.savePreset(n);
+                                ctx.getSource().sendFeedback(Component.literal(ok ? "§aPreset '" + n + "' disimpan." : "§cGagal simpan."));
+                                return 1;
+                            })))
+                    .then(ClientCommands.literal("load")
+                            .executes(ctx -> {
+                                Minecraft mc = Minecraft.getInstance();
+                                boolean ok = STATE.loadPreset("default", mc.level);
+                                ctx.getSource().sendFeedback(Component.literal(ok ? "§aPreset 'default' dimuat." : "§cPreset 'default' belum ada."));
+                                return 1;
+                            })
+                            .then(ClientCommands.argument("name", StringArgumentType.word()).executes(ctx -> {
+                                Minecraft mc = Minecraft.getInstance();
+                                String n = StringArgumentType.getString(ctx, "name");
+                                boolean ok = STATE.loadPreset(n, mc.level);
+                                ctx.getSource().sendFeedback(Component.literal(ok ? "§aPreset '" + n + "' dimuat." : "§cPreset '" + n + "' tidak ditemukan."));
+                                return 1;
+                            })))
+                    .then(ClientCommands.literal("delete")
+                            .then(ClientCommands.argument("name", StringArgumentType.word()).executes(ctx -> {
+                                String n = StringArgumentType.getString(ctx, "name");
+                                boolean ok = STATE.deletePreset(n);
+                                ctx.getSource().sendFeedback(Component.literal(ok ? "§ePreset '" + n + "' dihapus." : "§cPreset '" + n + "' tidak ditemukan."));
+                                return 1;
+                            })))
+                    .then(ClientCommands.literal("list").executes(ctx -> {
+                        List<PathState.PresetInfo> presets = STATE.listPresets();
+                        if (presets.isEmpty()) {
+                            ctx.getSource().sendFeedback(Component.literal("§b[PathGen] §7Belum ada preset tersimpan."));
+                        } else {
+                            StringBuilder sb = new StringBuilder("§b[PathGen] §fPreset: ");
+                            for (int i = 0; i < presets.size(); i++) {
+                                if (i > 0) sb.append("§7, §f");
+                                sb.append(presets.get(i).name());
+                            }
+                            ctx.getSource().sendFeedback(Component.literal(sb.toString()));
+                        }
                         return 1;
                     }))
             );

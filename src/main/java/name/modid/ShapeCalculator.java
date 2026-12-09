@@ -4,41 +4,77 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public final class ShapeCalculator {
+    public static final int MAX_BLOCKS = 65_536;
+
+    public record ComputeResult(Set<BlockPos> blocks, boolean truncated) {}
+
     private ShapeCalculator() {}
 
-    public static Set<BlockPos> compute(PathState state, Level level) {
-        List<BlockPos> pts = state.getPoints();
-        if (pts.size() < 2) return Set.of();
+    public static long packXZ(int x, int z) {
+        return (((long) x) << 32) | (z & 0xFFFFFFFFL);
+    }
 
+    public static int unpackX(long key) {
+        return (int) (key >> 32);
+    }
+
+    public static int unpackZ(long key) {
+        return (int) key;
+    }
+
+    public static ComputeResult compute(PathState state, List<BlockPos> pts, Level level, boolean persistLock) {
+        if (pts == null || pts.size() < 2) {
+            return new ComputeResult(Set.of(), false);
+        }
+        Map<Long, Integer> columnCache = new HashMap<>();
         return switch (state.getMode()) {
-            case NATURAL_PATH -> computeNaturalPath(pts, state, level);
-            case CURVE -> computeCurve(pts, state, level);
-            case CIRCLE -> computeCircle(pts.get(0), pts.get(1), state, level);
-            case SQUARE -> computeSquare(pts.get(0), pts.get(1), state, level);
+            case NATURAL_PATH -> computeNaturalPath(pts, state, level, columnCache, persistLock);
+            case CURVE -> computeCurve(pts, state, level, columnCache, persistLock);
+            case ARCH -> computeArch(pts.get(0), pts.get(1), state);
+            case CIRCLE -> computeCircle(pts.get(0), pts.get(1), state, level, columnCache, persistLock);
+            case SQUARE -> computeSquare(pts.get(0), pts.get(1), state, level, columnCache, persistLock);
         };
     }
 
-    private static int resolveTargetY(Level level, int x, int baseY, int z, PathState state) {
+    private static int resolveTargetY(Level level, int x, int baseY, int z, PathState state,
+                                      Map<Long, Integer> columnCache, boolean persistLock) {
         int surfaceY = (state.isFollowTerrain() && level != null)
-                ? snapToSurfaceY(level, x, baseY, z)
+                ? snapToSurfaceY(level, x, baseY, z, state.getLockedHeights(), columnCache, persistLock)
                 : baseY;
         return state.isBuildAboveGround() ? (surfaceY + 1) : surfaceY;
     }
 
-    private static Set<BlockPos> computeNaturalPath(List<BlockPos> pts, PathState state, Level level) {
+    private static boolean addExtrudedColumn(Set<BlockPos> result, int x, int baseY, int z, int height) {
+        for (int dy = 0; dy < height; dy++) {
+            if (result.size() >= MAX_BLOCKS) {
+                return true;
+            }
+            result.add(new BlockPos(x, baseY + dy, z));
+        }
+        return false;
+    }
+
+    private static ComputeResult computeNaturalPath(List<BlockPos> pts, PathState state, Level level,
+                                                    Map<Long, Integer> columnCache, boolean persistLock) {
         Set<BlockPos> result = new LinkedHashSet<>();
+        boolean truncated = false;
         List<Vec3> centerline = sampleSplinePoints(pts, state.getCurveOffset(), true, state.getSeed());
         double baseRadius = (state.getWidth() - 1) / 2.0;
         double roughness = state.getNaturalRoughness() / 100.0;
+        int height = state.getHeight();
 
+        outer:
         for (int i = 0; i < centerline.size(); i++) {
             Vec3 c = centerline.get(i);
             double localRadius = baseRadius;
@@ -61,53 +97,129 @@ public final class ShapeCalculator {
                     if (dist <= localRadius + 0.35 + edgeJitter) {
                         int bx = cx + dx;
                         int bz = cz + dz;
-                        int by = resolveTargetY(level, bx, cy, bz, state);
-                        result.add(new BlockPos(bx, by, bz));
+                        int by = resolveTargetY(level, bx, cy, bz, state, columnCache, persistLock);
+                        if (addExtrudedColumn(result, bx, by, bz, height)) {
+                            truncated = true;
+                            break outer;
+                        }
                     }
                 }
             }
         }
-        return result;
+        return new ComputeResult(result, truncated);
     }
 
-    private static Set<BlockPos> computeCurve(List<BlockPos> pts, PathState state, Level level) {
+    private static ComputeResult computeCurve(List<BlockPos> pts, PathState state, Level level,
+                                              Map<Long, Integer> columnCache, boolean persistLock) {
         Set<BlockPos> result = new LinkedHashSet<>();
+        boolean truncated = false;
         List<Vec3> centerline = sampleSplinePoints(pts, state.getCurveOffset(), false, state.getSeed());
         double radius = (state.getWidth() - 1) / 2.0;
         int rCeil = (int) Math.ceil(radius);
+        int height = state.getHeight();
 
+        outer:
         for (Vec3 c : centerline) {
             int cx = (int) Math.floor(c.x);
             int cy = (int) Math.floor(c.y);
             int cz = (int) Math.floor(c.z);
 
             if (state.getWidth() <= 1) {
-                int by = resolveTargetY(level, cx, cy, cz, state);
-                result.add(new BlockPos(cx, by, cz));
+                int by = resolveTargetY(level, cx, cy, cz, state, columnCache, persistLock);
+                if (addExtrudedColumn(result, cx, by, cz, height)) {
+                    truncated = true;
+                    break outer;
+                }
             } else {
                 for (int dx = -rCeil; dx <= rCeil; dx++) {
                     for (int dz = -rCeil; dz <= rCeil; dz++) {
                         if (Math.sqrt(dx * dx + dz * dz) <= radius + 0.35) {
                             int bx = cx + dx;
                             int bz = cz + dz;
-                            int by = resolveTargetY(level, bx, cy, bz, state);
-                            result.add(new BlockPos(bx, by, bz));
+                            int by = resolveTargetY(level, bx, cy, bz, state, columnCache, persistLock);
+                            if (addExtrudedColumn(result, bx, by, bz, height)) {
+                                truncated = true;
+                                break outer;
+                            }
                         }
                     }
                 }
             }
         }
-        return result;
+        return new ComputeResult(result, truncated);
     }
 
-    private static Set<BlockPos> computeCircle(BlockPos center, BlockPos edge, PathState state, Level level) {
+    /**
+     * Dedicated 2-point vertical Arch / Bridge mode (curves upward for positive curveOffset,
+     * downward like a suspension bridge for negative curveOffset).
+     */
+    private static ComputeResult computeArch(BlockPos p1, BlockPos p2, PathState state) {
         Set<BlockPos> result = new LinkedHashSet<>();
+        boolean truncated = false;
+
+        Vec3 a = Vec3.atCenterOf(p1);
+        Vec3 b = Vec3.atCenterOf(p2);
+        double dx = b.x - a.x;
+        double dz = b.z - a.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        double dist = a.distanceTo(b);
+        int archPeak = state.getCurveOffset();
+        int width = state.getWidth();
+        int height = state.getHeight();
+        int yShift = state.isBuildAboveGround() ? 1 : 0;
+
+        double perpX = horiz > 0.001 ? -dz / horiz : 1.0;
+        double perpZ = horiz > 0.001 ? dx / horiz : 0.0;
+
+        int steps = Math.max(24, (int) Math.ceil((dist + Math.abs(archPeak) * 2.5) * 4.0));
+        double halfW = (width - 1) / 2.0;
+        int wSteps = Math.max(1, (int) Math.ceil(width * 2.0));
+
+        outer:
+        for (int i = 0; i <= steps; i++) {
+            double t = (double) i / steps;
+            double cx = a.x + (b.x - a.x) * t;
+            double cz = a.z + (b.z - a.z) * t;
+            double archY = 4.0 * archPeak * t * (1.0 - t);
+            double cy = a.y + (b.y - a.y) * t + archY;
+            int by = (int) Math.floor(cy) + yShift;
+
+            if (width <= 1) {
+                int bx = (int) Math.floor(cx);
+                int bz = (int) Math.floor(cz);
+                if (addExtrudedColumn(result, bx, by, bz, height)) {
+                    truncated = true;
+                    break outer;
+                }
+            } else {
+                for (int w = 0; w <= wSteps; w++) {
+                    double frac = (double) w / wSteps;
+                    double lateral = -halfW + frac * (width - 1);
+                    int bx = (int) Math.floor(cx + perpX * lateral);
+                    int bz = (int) Math.floor(cz + perpZ * lateral);
+                    if (addExtrudedColumn(result, bx, by, bz, height)) {
+                        truncated = true;
+                        break outer;
+                    }
+                }
+            }
+        }
+        return new ComputeResult(result, truncated);
+    }
+
+    private static ComputeResult computeCircle(BlockPos center, BlockPos edge, PathState state, Level level,
+                                               Map<Long, Integer> columnCache, boolean persistLock) {
+        Set<BlockPos> result = new LinkedHashSet<>();
+        boolean truncated = false;
         double dx = edge.getX() - center.getX();
         double dz = edge.getZ() - center.getZ();
         double radius = Math.sqrt(dx * dx + dz * dz);
+        int height = state.getHeight();
+
         if (radius < 0.5) {
-            result.add(new BlockPos(center.getX(), resolveTargetY(level, center.getX(), center.getY(), center.getZ(), state), center.getZ()));
-            return result;
+            int by = resolveTargetY(level, center.getX(), center.getY(), center.getZ(), state, columnCache, persistLock);
+            truncated = addExtrudedColumn(result, center.getX(), by, center.getZ(), height);
+            return new ComputeResult(result, truncated);
         }
 
         int rCeil = (int) Math.ceil(radius + 1);
@@ -115,6 +227,7 @@ public final class ShapeCalculator {
         double innerRadius = Math.max(0.0, radius - thickness + 0.5);
         int baseY = center.getY();
 
+        outer:
         for (int x = -rCeil; x <= rCeil; x++) {
             for (int z = -rCeil; z <= rCeil; z++) {
                 double d = Math.sqrt(x * x + z * z);
@@ -124,35 +237,45 @@ public final class ShapeCalculator {
                 if (include) {
                     int bx = center.getX() + x;
                     int bz = center.getZ() + z;
-                    int by = resolveTargetY(level, bx, baseY, bz, state);
-                    result.add(new BlockPos(bx, by, bz));
+                    int by = resolveTargetY(level, bx, baseY, bz, state, columnCache, persistLock);
+                    if (addExtrudedColumn(result, bx, by, bz, height)) {
+                        truncated = true;
+                        break outer;
+                    }
                 }
             }
         }
-        return result;
+        return new ComputeResult(result, truncated);
     }
 
-    private static Set<BlockPos> computeSquare(BlockPos p1, BlockPos p2, PathState state, Level level) {
+    private static ComputeResult computeSquare(BlockPos p1, BlockPos p2, PathState state, Level level,
+                                               Map<Long, Integer> columnCache, boolean persistLock) {
         Set<BlockPos> result = new LinkedHashSet<>();
+        boolean truncated = false;
         int minX = Math.min(p1.getX(), p2.getX());
         int maxX = Math.max(p1.getX(), p2.getX());
         int minZ = Math.min(p1.getZ(), p2.getZ());
         int maxZ = Math.max(p1.getZ(), p2.getZ());
         int baseY = p1.getY();
         int border = Math.max(1, state.getWidth());
+        int height = state.getHeight();
 
+        outer:
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
                 boolean include = state.isFilled()
                         || (x - minX < border) || (maxX - x < border)
                         || (z - minZ < border) || (maxZ - z < border);
                 if (include) {
-                    int by = resolveTargetY(level, x, baseY, z, state);
-                    result.add(new BlockPos(x, by, z));
+                    int by = resolveTargetY(level, x, baseY, z, state, columnCache, persistLock);
+                    if (addExtrudedColumn(result, x, by, z, height)) {
+                        truncated = true;
+                        break outer;
+                    }
                 }
             }
         }
-        return result;
+        return new ComputeResult(result, truncated);
     }
 
     private static List<Vec3> sampleSplinePoints(List<BlockPos> pts, int curveOffset, boolean organicSway, long seed) {
@@ -224,24 +347,67 @@ public final class ShapeCalculator {
         return true;
     }
 
-    public static int snapToSurfaceY(Level level, int x, int baseY, int z) {
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(x, baseY, z);
-        if (!level.isLoaded(cursor)) return baseY;
+    /**
+     * Unlimited terrain surface detection with O(1) Chunk Heightmap fallback,
+     * per-column caching, and persistent height locking so dug blocks never pull holograms down.
+     */
+    public static int snapToSurfaceY(Level level, int x, int baseY, int z,
+                                     Map<Long, Integer> lockedHeights,
+                                     Map<Long, Integer> columnCache,
+                                     boolean persistLock) {
+        long key = packXZ(x, z);
+        Integer locked = lockedHeights.get(key);
+        if (locked != null) {
+            return locked;
+        }
+        Integer cached = columnCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
 
-        int bestY = baseY;
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(x, baseY, z);
+        if (!level.isLoaded(cursor)) {
+            return baseY;
+        }
+
+        int foundY = Integer.MIN_VALUE;
+
+        // 1. Tight local window (+/- 6 blocks) for caves, tunnels, and under-bridge paths
         int bestDist = Integer.MAX_VALUE;
-        for (int dy = -16; dy <= 16; dy++) {
+        for (int dy = -6; dy <= 6; dy++) {
             int y = baseY + dy;
             cursor.set(x, y, z);
             if (isGroundBlock(level.getBlockState(cursor)) && !isGroundBlock(level.getBlockState(cursor.above()))) {
                 int dist = Math.abs(dy);
                 if (dist < bestDist) {
                     bestDist = dist;
-                    bestY = y;
+                    foundY = y;
                 }
             }
         }
-        return bestY;
+
+        // 2. Unlimited height O(1) Chunk Heightmap fallback (covers full world height -64..320 without lag)
+        if (foundY == Integer.MIN_VALUE) {
+            int topY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+            for (int step = 0; step < 64; step++) {
+                int y = topY - step;
+                cursor.set(x, y, z);
+                if (isGroundBlock(level.getBlockState(cursor)) && !isGroundBlock(level.getBlockState(cursor.above()))) {
+                    foundY = y;
+                    break;
+                }
+            }
+        }
+
+        if (foundY == Integer.MIN_VALUE) {
+            foundY = baseY;
+        }
+
+        columnCache.put(key, foundY);
+        if (persistLock) {
+            lockedHeights.put(key, foundY);
+        }
+        return foundY;
     }
 
     private static double hash2D(int x, int z, long seed) {

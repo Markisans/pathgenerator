@@ -25,8 +25,12 @@ public final class HudOverlay {
         if (state.isEnabled()) {
             int pts = state.getPoints().size();
             int visible = state.countVisibleBlocks(mc.level);
-            text = String.format("PathGen: ON  |  %s  |  W:%d  |  Poin:%d  |  Sisa:%d blok",
-                    state.getMode().getDisplayName(), state.getWidth(), pts, visible);
+            String stackText = PathState.formatBlocksWithStacks(visible);
+            String sizeInfo = state.getHeight() > 1
+                    ? String.format("W:%d H:%d", state.getWidth(), state.getHeight())
+                    : String.format("W:%d", state.getWidth());
+            text = String.format("PathGen: ON | %s | %s | Poin:%d | Sisa: %s",
+                    state.getMode().getDisplayName(), sizeInfo, pts, stackText);
             borderColor = state.getColor().argb;
         } else {
             text = "PathGen: OFF  (Tekan G untuk mengaktifkan)";
@@ -40,7 +44,7 @@ public final class HudOverlay {
         int x = (screenW - boxW) / 2;
         int y = screenH - 56;
 
-        graphics.fill(x, y, x + boxW, y + boxH, 0xAA0E1626);
+        graphics.fill(x, y, x + boxW, y + boxH, 0xB80E1626);
         graphics.fill(x, y, x + boxW, y + 1, borderColor);
         graphics.fill(x, y + boxH - 1, x + boxW, y + boxH, borderColor);
         graphics.text(font, Component.literal(text), x + padX, y + 3, 0xFFFFFFFF, true);

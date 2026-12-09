@@ -3,7 +3,7 @@
   "id": "pathgenerator",
   "version": "${version}",
   "name": "PathGenerator",
-  "description": "Client-side Litematica-style solid translucent hologram for Natural Paths, Curves, Circles, and Squares.",
+  "description": "Client-side Litematica-style hologram builder for Natural Paths, Curves, Arches, Circles, and Squares.",
   "authors": [
     "PathGenerator"
   ],
