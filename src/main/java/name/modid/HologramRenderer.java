@@ -38,7 +38,7 @@ public final class HologramRenderer {
         List<PathState.RenderBlock> mainBlocks = state.getCachedRenderBlocks();
         List<BlockPos> pts = state.getActivePoints();
 
-        if (pts.isEmpty() && mainBlocks.isEmpty() && previewBlocks.isEmpty()) {
+        if (pts.isEmpty() && mainBlocks.isEmpty() && previewBlocks.isEmpty() && previewTarget == null) {
             return;
         }
 

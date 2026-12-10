@@ -17,10 +17,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -64,14 +66,20 @@ public class PathGeneratorClient implements ClientModInitializer {
         registerGoldNuggetEvents();
         registerCommands();
         registerRenderers();
-        LOGGER.info("PathGenerator v7.13 client-side mod initialized for 26.1.2.");
+        LOGGER.info("PathGenerator v7.15 client-side mod initialized for 26.1.2.");
     }
 
     public static BlockPos resolveTargetBlock(Level level, BlockPos clicked) {
         if (level == null) return clicked.immutable();
-        if (!level.isOutsideBuildHeight(clicked) && !level.getBlockState(clicked).blocksMotion()
-                && !level.isOutsideBuildHeight(clicked.below()) && level.getBlockState(clicked.below()).blocksMotion()) {
-            return clicked.below().immutable();
+        if (!level.isOutsideBuildHeight(clicked) && !level.getBlockState(clicked).blocksMotion()) {
+            BlockPos below1 = clicked.below();
+            if (!level.isOutsideBuildHeight(below1) && level.getBlockState(below1).blocksMotion()) {
+                return below1.immutable();
+            }
+            BlockPos below2 = below1.below();
+            if (!level.isOutsideBuildHeight(below2) && level.getBlockState(below2).blocksMotion()) {
+                return below2.immutable();
+            }
         }
         return clicked.immutable();
     }
@@ -154,8 +162,14 @@ public class PathGeneratorClient implements ClientModInitializer {
         return true;
     }
 
-    private static BlockPos resolvePreviewTarget(Minecraft mc, BlockPos crosshairPos) {
-        if (!STATE.isEnabled() || !STATE.isLivePreview() || mc.player == null || mc.level == null || crosshairPos == null) {
+    private record AimTarget(BlockPos pos, boolean isAirFallback) {}
+
+    private static int snapGrid(int value, int grid) {
+        return Math.floorDiv(value + (grid / 2), grid) * grid;
+    }
+
+    private static AimTarget resolvePreviewTarget(Minecraft mc, BlockPos crosshairPos) {
+        if (!STATE.isEnabled() || !STATE.isLivePreview() || mc.player == null || mc.level == null) {
             return null;
         }
         if (!mc.player.getMainHandItem().is(Items.GOLD_NUGGET)) {
@@ -163,6 +177,10 @@ public class PathGeneratorClient implements ClientModInitializer {
         }
         int ptCount = STATE.getActivePointCount();
         if (ptCount == 0) {
+            // Before Point 1 is set, show remote landing box while flying + holding Sneak
+            if (crosshairPos == null && mc.player.isShiftKeyDown()) {
+                return raycastAimTarget(mc, mc.level);
+            }
             return null;
         }
         if (ptCount >= 2) {
@@ -170,7 +188,122 @@ public class PathGeneratorClient implements ClientModInitializer {
                 return null;
             }
         }
-        return resolveTargetBlock(mc.level, crosshairPos);
+        if (crosshairPos != null) {
+            return new AimTarget(resolveTargetBlock(mc.level, crosshairPos), false);
+        }
+        return raycastAimTarget(mc, mc.level);
+    }
+
+    /**
+     * Resolves the remote target when the player is flying or aiming beyond vanilla block reach (~4.5 blocks).
+     * Shared by BOTH Live Preview and remote Sneak+Click placement so clicks ALWAYS land where preview shows:
+     * 1. Exact 3D DDA voxel raycast up to renderDistance (1-block precision on solid terrain).
+     * 2. Grid-snapped horizontal plane intersection at active build elevation (refY) over void/unloaded edge.
+     * 3. Grid-snapped mid-air gaze projection (2-block near, 4-block >32 blocks) to prevent camera-jitter lag.
+     */
+    private static AimTarget raycastAimTarget(Minecraft mc, Level level) {
+        Vec3 start = mc.gameRenderer.getMainCamera().position();
+        Vec3 look = mc.player.getLookAngle();
+        double len = Math.sqrt(look.x * look.x + look.y * look.y + look.z * look.z);
+        if (len < 1e-6) {
+            return null;
+        }
+        double dx = look.x / len;
+        double dy = look.y / len;
+        double dz = look.z / len;
+
+        double maxDist = STATE.getRenderDistance();
+        boolean ignoreLeaves = STATE.isFollowTerrain();
+
+        int vx = (int) Math.floor(start.x);
+        int vy = (int) Math.floor(start.y);
+        int vz = (int) Math.floor(start.z);
+
+        int stepX = dx > 0.0 ? 1 : (dx < 0.0 ? -1 : 0);
+        int stepY = dy > 0.0 ? 1 : (dy < 0.0 ? -1 : 0);
+        int stepZ = dz > 0.0 ? 1 : (dz < 0.0 ? -1 : 0);
+
+        double tDeltaX = stepX != 0 ? Math.abs(1.0 / dx) : Double.POSITIVE_INFINITY;
+        double tDeltaY = stepY != 0 ? Math.abs(1.0 / dy) : Double.POSITIVE_INFINITY;
+        double tDeltaZ = stepZ != 0 ? Math.abs(1.0 / dz) : Double.POSITIVE_INFINITY;
+
+        double tMaxX = stepX > 0 ? ((vx + 1.0 - start.x) * tDeltaX)
+                : (stepX < 0 ? ((start.x - vx) * tDeltaX) : Double.POSITIVE_INFINITY);
+        double tMaxY = stepY > 0 ? ((vy + 1.0 - start.y) * tDeltaY)
+                : (stepY < 0 ? ((start.y - vy) * tDeltaY) : Double.POSITIVE_INFINITY);
+        double tMaxZ = stepZ > 0 ? ((vz + 1.0 - start.z) * tDeltaZ)
+                : (stepZ < 0 ? ((start.z - vz) * tDeltaZ) : Double.POSITIVE_INFINITY);
+
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        int maxSteps = (int) (maxDist * 3.0) + 16;
+        double t = 0.0;
+
+        for (int step = 0; step < maxSteps; step++) {
+            if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
+                t = tMaxX;
+                tMaxX += tDeltaX;
+                vx += stepX;
+            } else if (tMaxY <= tMaxZ) {
+                t = tMaxY;
+                tMaxY += tDeltaY;
+                vy += stepY;
+            } else {
+                t = tMaxZ;
+                tMaxZ += tDeltaZ;
+                vz += stepZ;
+            }
+
+            if (t > maxDist) {
+                break;
+            }
+
+            if (level.isOutsideBuildHeight(vy)) {
+                if ((vy > 0 && stepY >= 0) || (vy < 0 && stepY <= 0)) {
+                    break;
+                }
+                continue;
+            }
+
+            cursor.set(vx, vy, vz);
+            if (!level.isLoaded(cursor)) {
+                break;
+            }
+
+            BlockState bs = level.getBlockState(cursor);
+            if (bs.blocksMotion() && !(ignoreLeaves && bs.is(BlockTags.LEAVES))) {
+                return new AimTarget(cursor.immutable(), false);
+            }
+        }
+
+        // Fallback when ray hits no solid block (sky, void, unloaded edge, or very high flight)
+        List<BlockPos> activePts = STATE.getActivePoints();
+        int refY = activePts.isEmpty()
+                ? mc.player.blockPosition().getY()
+                : activePts.get(activePts.size() - 1).getY();
+
+        // Fallback 1: Grid-snapped horizontal plane intersection at active build elevation (y = refY + 0.5)
+        if (Math.abs(dy) > 0.02) {
+            double tPlane = (refY + 0.5 - start.y) / dy;
+            if (tPlane > 1.0 && tPlane <= maxDist) {
+                int grid = tPlane > 32.0 ? 4 : 2;
+                int px = snapGrid((int) Math.floor(start.x + dx * tPlane), grid);
+                int pz = snapGrid((int) Math.floor(start.z + dz * tPlane), grid);
+                int py = level.isOutsideBuildHeight(refY) ? 64 : refY;
+                return new AimTarget(new BlockPos(px, py, pz), true);
+            }
+        }
+
+        // Fallback 2: Grid-snapped mid-air gaze projection
+        double airDist = Math.min(48.0, Math.max(16.0, Math.abs(start.y - refY) + 12.0));
+        airDist = Math.min(airDist, maxDist);
+        int grid = airDist > 32.0 ? 4 : 2;
+        int px = snapGrid((int) Math.floor(start.x + dx * airDist), grid);
+        int py = snapGrid((int) Math.floor(start.y + dy * airDist), grid);
+        int pz = snapGrid((int) Math.floor(start.z + dz * airDist), grid);
+        if (level.isOutsideBuildHeight(py)) {
+            py = level.isOutsideBuildHeight(refY) ? 64 : refY;
+        }
+        return new AimTarget(new BlockPos(px, py, pz), true);
     }
 
     private static String resolveWorldDimKey(Minecraft client) {
@@ -263,7 +396,12 @@ public class PathGeneratorClient implements ClientModInitializer {
                 crosshairPos = bhr.getBlockPos();
             }
             STATE.tick(client.level, crosshairPos);
-            STATE.updatePreviewOnTick(resolvePreviewTarget(client, crosshairPos), client.level);
+            AimTarget previewAim = resolvePreviewTarget(client, crosshairPos);
+            STATE.updatePreviewOnTick(
+                    previewAim != null ? previewAim.pos() : null,
+                    previewAim != null && previewAim.isAirFallback(),
+                    client.level
+            );
 
             while (toggleKey.consumeClick()) {
                 STATE.toggleEnabled();
@@ -314,7 +452,48 @@ public class PathGeneratorClient implements ClientModInitializer {
     }
 
     private void registerGoldNuggetEvents() {
-        // Sneak + Left Click with Gold Nugget -> Set Point 1
+        // Remote Sneak + Left/Right Click when aiming beyond vanilla reach (flying / mid-air)
+        // Consumes clicks before handleKeybinds() so clicks place at the EXACT Live Preview target
+        ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            if (client.screen != null || client.player == null || client.level == null) return;
+            if (!STATE.isEnabled() || !client.player.isShiftKeyDown()) return;
+            if (!client.player.getMainHandItem().is(Items.GOLD_NUGGET)) return;
+
+            HitResult hit = client.hitResult;
+            if (hit != null && hit.getType() != HitResult.Type.MISS) {
+                return;
+            }
+
+            if (client.options.keyAttack.consumeClick()) {
+                while (client.options.keyAttack.consumeClick()) {}
+                AimTarget aim = raycastAimTarget(client, client.level);
+                if (aim != null) {
+                    STATE.setFirstPoint(aim.pos(), client.level);
+                    client.player.sendOverlayMessage(Component.literal(
+                            "§b[PathGen] §6Poin 1 diset (jarak jauh): §f" + aim.pos().toShortString()
+                    ));
+                }
+            }
+
+            if (client.options.keyUse.consumeClick()) {
+                while (client.options.keyUse.consumeClick()) {}
+                AimTarget aim = raycastAimTarget(client, client.level);
+                if (aim != null) {
+                    int dropped = STATE.getHiddenPointCount();
+                    STATE.addPoint(aim.pos(), client.level);
+                    int count = STATE.getActivePointCount();
+                    int visible = STATE.getCachedVisibleCount();
+                    String dropNote = dropped > 0 ? (" §e(-" + dropped + " poin ekstra, Z=Undo)") : "";
+                    client.player.sendOverlayMessage(Component.literal(
+                            "§b[PathGen] §aPoin " + count + " ditambah (jarak jauh): §f"
+                                    + aim.pos().toShortString()
+                                    + " §7(" + PathState.formatBlocksWithStacks(visible) + ")" + dropNote
+                    ));
+                }
+            }
+        });
+
+        // Sneak + Left Click with Gold Nugget (within vanilla block reach) -> Set Point 1
         AttackBlockCallback.EVENT.register((player, level, hand, pos, direction) -> {
             if (!level.isClientSide() || !STATE.isEnabled()) return InteractionResult.PASS;
             if (hand == InteractionHand.MAIN_HAND && player.isShiftKeyDown()

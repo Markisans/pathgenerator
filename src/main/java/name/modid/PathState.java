@@ -259,13 +259,15 @@ public class PathState {
     private boolean settingsDirty = false;
     private int autoSaveCooldownTicks = 0;
 
-    // Cached live-preview render mesh (computed on client tick thread, never on render thread)
+    // Cached live-preview render mesh (computed on client tick thread with adaptive throttle)
+    private BlockPos currentAimTarget = null;
     private BlockPos lastPreviewTarget = null;
     private long previewRevision = 1L;
     private long lastPreviewRevision = -1L;
     private boolean lastPreviewActive = false;
     private boolean previewTruncated = false;
     private boolean previewSampled = false;
+    private int previewUpdateCooldownTicks = 0;
     private List<RenderBlock> cachedPreviewRenderBlocks = List.of();
 
     public boolean isEnabled() { return enabled; }
@@ -555,7 +557,7 @@ public class PathState {
     public Map<Long, Integer> getLockedHeights() { return lockedHeights; }
     public List<RenderBlock> getCachedRenderBlocks() { return cachedRenderBlocks; }
     public List<RenderBlock> getCachedPreviewRenderBlocks() { return cachedPreviewRenderBlocks; }
-    public BlockPos getCachedPreviewTarget() { return lastPreviewActive ? lastPreviewTarget : null; }
+    public BlockPos getCachedPreviewTarget() { return currentAimTarget; }
     public boolean isPreviewActive() { return lastPreviewActive; }
     public boolean isPreviewTruncated() { return lastPreviewActive && previewTruncated; }
     public boolean isPreviewSampled() { return lastPreviewActive && previewSampled; }
@@ -611,11 +613,13 @@ public class PathState {
     }
 
     private void clearPreviewCache() {
+        this.currentAimTarget = null;
         this.lastPreviewTarget = null;
         this.lastPreviewRevision = -1L;
         this.lastPreviewActive = false;
         this.previewTruncated = false;
         this.previewSampled = false;
+        this.previewUpdateCooldownTicks = 0;
         this.cachedPreviewRenderBlocks = List.of();
     }
 
@@ -1360,15 +1364,38 @@ public class PathState {
     }
 
     /**
-     * Updates Live Preview on the client tick thread using lightweight preview caps
-     * so HologramRenderer never runs heavy shape calculations on the render thread.
+     * Updates Live Preview on the client tick thread using lightweight preview caps and adaptive cooldown:
+     * - currentAimTarget updates every tick at zero cost so the crosshair box tracks aim with 0 latency.
+     * - Heavy preview mesh recomputation is adaptively throttled (2-3 ticks) while sweeping large shapes or flying,
+     *   while geometry/block changes (previewRevision) still refresh immediately.
      */
-    public void updatePreviewOnTick(BlockPos hoveredTarget, Level level) {
-        if (!enabled || !livePreview || hoveredTarget == null || level == null || points.isEmpty()) {
-            if (lastPreviewActive) clearPreviewCache();
+    public void updatePreviewOnTick(BlockPos hoveredTarget, boolean isAirFallback, Level level) {
+        if (!enabled || !livePreview || hoveredTarget == null || level == null) {
+            if (lastPreviewActive || currentAimTarget != null) clearPreviewCache();
             return;
         }
+
+        currentAimTarget = hoveredTarget.immutable();
+
+        if (points.isEmpty()) {
+            lastPreviewTarget = null;
+            lastPreviewActive = false;
+            previewTruncated = false;
+            previewSampled = false;
+            previewUpdateCooldownTicks = 0;
+            cachedPreviewRenderBlocks = List.of();
+            return;
+        }
+
         if (hoveredTarget.equals(lastPreviewTarget) && previewRevision == lastPreviewRevision && lastPreviewActive) {
+            if (previewUpdateCooldownTicks > 0) {
+                previewUpdateCooldownTicks--;
+            }
+            return;
+        }
+
+        if (previewRevision == lastPreviewRevision && previewUpdateCooldownTicks > 0) {
+            previewUpdateCooldownTicks--;
             return;
         }
 
@@ -1379,11 +1406,13 @@ public class PathState {
             previewPts.add(hoveredTarget);
         }
 
+        int computedBlocks = 0;
         if (previewPts.size() >= 2) {
             ShapeCalculator.ComputeResult res = ShapeCalculator.computePreview(this, previewPts, level);
+            computedBlocks = res.blocks().size();
             previewTruncated = res.truncated();
             previewSampled = res.sampled();
-            Set<BlockPos> previewOnly = new HashSet<>(res.blocks().size());
+            Set<BlockPos> previewOnly = new HashSet<>(computedBlocks);
             for (BlockPos pos : res.blocks()) {
                 if (!cachedVisibleSet.contains(pos) && isInVisibleLayer(pos.getY())) {
                     previewOnly.add(pos);
@@ -1395,9 +1424,17 @@ public class PathState {
             previewSampled = false;
             cachedPreviewRenderBlocks = List.of();
         }
-        lastPreviewTarget = hoveredTarget.immutable();
+        lastPreviewTarget = currentAimTarget;
         lastPreviewRevision = previewRevision;
         lastPreviewActive = true;
+
+        if (previewTruncated || previewSampled || computedBlocks > 2048 || isAirFallback) {
+            previewUpdateCooldownTicks = 3;
+        } else if (computedBlocks > 512) {
+            previewUpdateCooldownTicks = 2;
+        } else {
+            previewUpdateCooldownTicks = 0;
+        }
     }
 
     public static String formatBlocksWithStacks(int count) {
