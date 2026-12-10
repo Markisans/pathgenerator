@@ -13,8 +13,14 @@
   "entrypoints": {
     "client": [
       "name.modid.PathGeneratorClient"
+    ],
+    "modmenu": [
+      "name.modid.ModMenuIntegration"
     ]
   },
+  "mixins": [
+    "pathgenerator.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.19.0",
     "minecraft": "~26.1.2",

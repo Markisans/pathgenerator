@@ -43,6 +43,11 @@ java {
 	targetCompatibility = JavaVersion.VERSION_25
 }
 
+// Exclude compile-only Mod Menu API stub interfaces from packaged JARs so runtime uses real Mod Menu
+tasks.withType(Jar).configureEach {
+	exclude "com/terraformersmc/**"
+}
+
 jar {
 	def projectName = project.name
 	inputs.property "projectName", projectName

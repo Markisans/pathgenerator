@@ -2,5 +2,7 @@
   "key.category.pathgenerator.main": "PathGenerator",
   "key.pathgenerator.toggle": "Hidup/Matikan PathGenerator (ON/OFF)",
   "key.pathgenerator.gui": "Buka GUI PathGenerator",
-  "key.pathgenerator.undo": "Hapus Poin Terakhir (Undo)"
+  "key.pathgenerator.undo": "Batalkan Aksi Terakhir (Undo)",
+  "key.pathgenerator.layer_up": "Naikkan Layer Y (+1)",
+  "key.pathgenerator.layer_down": "Turunkan Layer Y (-1)"
 }

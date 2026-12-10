@@ -2,5 +2,7 @@
   "key.category.pathgenerator.main": "PathGenerator",
   "key.pathgenerator.toggle": "Toggle PathGenerator (ON/OFF)",
   "key.pathgenerator.gui": "Open PathGenerator GUI",
-  "key.pathgenerator.undo": "Undo Last Point"
+  "key.pathgenerator.undo": "Undo Last Action",
+  "key.pathgenerator.layer_up": "Render Layer Y +1",
+  "key.pathgenerator.layer_down": "Render Layer Y -1"
 }

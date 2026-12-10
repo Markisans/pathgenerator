@@ -12,6 +12,9 @@ public final class HudOverlay {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui) return;
 
+        PathState.HudPosition hudPos = state.getHudPosition();
+        if (hudPos == PathState.HudPosition.HIDDEN) return;
+
         long sinceToggle = System.currentTimeMillis() - state.getLastToggleTimeMs();
         boolean recentlyToggledOff = !state.isEnabled() && sinceToggle < 3500L;
         if (!state.isEnabled() && !recentlyToggledOff) return;
@@ -23,17 +26,29 @@ public final class HudOverlay {
         String text;
         int borderColor;
         if (state.isEnabled()) {
-            int pts = state.getPoints().size();
-            int visible = state.countVisibleBlocks(mc.level);
+            int pts = state.getActivePointCount();
+            int visible = state.getCachedVisibleCount();
             String stackText = PathState.formatBlocksWithStacks(visible);
             String sizeInfo = state.getHeight() > 1
                     ? String.format("W:%d H:%d", state.getWidth(), state.getHeight())
                     : String.format("W:%d", state.getWidth());
-            text = String.format("PathGen: ON | %s | %s | Poin:%d | Sisa: %s",
-                    state.getMode().getDisplayName(), sizeInfo, pts, stackText);
+            String layerInfo = switch (state.getLayerMode()) {
+                case ALL -> "";
+                case SINGLE -> " | Y:" + state.getActiveLayerY();
+                case BELOW_EQUAL -> " | Y<=" + state.getActiveLayerY();
+            };
+            String previewTag = "";
+            if (state.isPreviewTruncated()) {
+                previewTag = " | Preview (MAX)";
+            } else if (state.isPreviewSampled()) {
+                previewTag = " | Preview (Ringkas)";
+            }
+            text = String.format("PathGen: ON | %s | %s%s | Poin:%d | Sisa: %s%s%s",
+                    state.getMode().getDisplayName(), sizeInfo, layerInfo, pts, stackText,
+                    state.isTruncated() ? " (MAX)" : "", previewTag);
             borderColor = state.getColor().argb;
         } else {
-            text = "PathGen: OFF  (Tekan G untuk mengaktifkan)";
+            text = "PathGen: OFF  (Tekan J untuk mengaktifkan)";
             borderColor = 0xFFFF5555;
         }
 
@@ -41,8 +56,27 @@ public final class HudOverlay {
         int padX = 6;
         int boxW = textW + padX * 2;
         int boxH = 14;
-        int x = (screenW - boxW) / 2;
-        int y = screenH - 56;
+
+        int x;
+        int y;
+        switch (hudPos) {
+            case TOP_LEFT -> {
+                x = 6;
+                y = 6;
+            }
+            case TOP_RIGHT -> {
+                x = Math.max(6, screenW - boxW - 6);
+                y = 6;
+            }
+            case ABOVE_HOTBAR -> {
+                x = (screenW - boxW) / 2;
+                y = Math.max(6, screenH - 74);
+            }
+            case TOP_CENTER, HIDDEN -> {
+                x = (screenW - boxW) / 2;
+                y = 6;
+            }
+        }
 
         graphics.fill(x, y, x + boxW, y + boxH, 0xB80E1626);
         graphics.fill(x, y, x + boxW, y + 1, borderColor);

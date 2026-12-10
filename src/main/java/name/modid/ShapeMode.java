@@ -36,13 +36,19 @@ public enum ShapeMode {
         return values[(this.ordinal() + 1) % values.length];
     }
 
-    public static ShapeMode fromString(String name) {
-        if (name == null) return NATURAL_PATH;
+    public static ShapeMode tryFromString(String name) {
+        if (name == null || name.isBlank()) return null;
+        String norm = name.trim();
         for (ShapeMode m : values()) {
-            if (m.name().equalsIgnoreCase(name) || m.displayName.replace(" ", "_").equalsIgnoreCase(name)) {
+            if (m.name().equalsIgnoreCase(norm) || m.displayName.replace(" ", "_").equalsIgnoreCase(norm)) {
                 return m;
             }
         }
-        return NATURAL_PATH;
+        return null;
+    }
+
+    public static ShapeMode fromString(String name) {
+        ShapeMode found = tryFromString(name);
+        return found != null ? found : NATURAL_PATH;
     }
 }
