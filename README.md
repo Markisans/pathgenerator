@@ -1,4 +1,4 @@
-# PathGenerator v7.11 (Minecraft 26.1.2 Fabric Client-Side)
+# PathGenerator v7.12 (Minecraft 26.1.2 Fabric Client-Side)
 
 Mod client-side ringan bergaya Litematica untuk membuat hologram panduan **Natural Path**, **Curve**, **Arch**, **Circle**, dan **Square** menggunakan **Gold Nugget** tanpa bantuan server.
 

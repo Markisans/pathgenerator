@@ -1606,7 +1606,7 @@ public class PathState {
                 quarantineCorruptFile(file);
             }
             return ok;
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             return false;
         }
     }

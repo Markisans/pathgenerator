@@ -647,7 +647,7 @@ public class PathGeneratorScreen extends Screen {
         int py = (this.height - PANEL_H) / 2;
 
         // Header title
-        graphics.text(this.font, Component.literal("§lPathGenerator §7v7.11"), px + 10, py + 9, 0xFF26D9FF, true);
+        graphics.text(this.font, Component.literal("§lPathGenerator §7v7.12"), px + 10, py + 9, 0xFF26D9FF, true);
 
         // Live Info Strip
         int visible = state.getCachedVisibleCount();

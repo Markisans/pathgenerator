@@ -64,7 +64,7 @@ public class PathGeneratorClient implements ClientModInitializer {
         registerGoldNuggetEvents();
         registerCommands();
         registerRenderers();
-        LOGGER.info("PathGenerator v7.11 client-side mod initialized for 26.1.2.");
+        LOGGER.info("PathGenerator v7.12 client-side mod initialized for 26.1.2.");
     }
 
     public static BlockPos resolveTargetBlock(Level level, BlockPos clicked) {
