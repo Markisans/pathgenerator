@@ -57,8 +57,8 @@ public final class HudOverlay {
         int boxW = textW + padX * 2;
         int boxH = 14;
 
-        int x;
-        int y;
+        int x = (screenW - boxW) / 2;
+        int y = 6;
         switch (hudPos) {
             case TOP_LEFT -> {
                 x = 6;
@@ -72,7 +72,7 @@ public final class HudOverlay {
                 x = (screenW - boxW) / 2;
                 y = Math.max(6, screenH - 74);
             }
-            case TOP_CENTER, HIDDEN -> {
+            default -> {
                 x = (screenW - boxW) / 2;
                 y = 6;
             }
